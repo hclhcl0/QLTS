@@ -22,6 +22,7 @@ import { requireAuth, requireAdmin } from './middleware/auth';
 import { getTelegramConfig, maskBotToken, sendTelegramMessage } from './services/telegram';
 import { syncTbytRecords, fixPostgresSequences } from './syncTbytData';
 import { syncCnttRecords } from './syncCnttData';
+import { normalizeFloorLabel } from './utils/floorUtils';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -303,138 +304,7 @@ const prisma = new PrismaClient();
 
 async function autoMigrateAndSeed() {
   try {
-    // 0. Auto-seed if database is empty or outdated (sync all 11,254 assets for all 16 departments)
-    const assetCount = await prisma.asset.count().catch(() => 0);
-    if (assetCount < 8000) {
-      console.log(`[Database] Syncing comprehensive master dataset (${assetCount} -> 11,254 assets across all 16 departments)...`);
-      const seedDataCandidates = [
-        path.join(__dirname, '../prisma/initial-seed-data.json'),
-        path.join(__dirname, '../../prisma/initial-seed-data.json'),
-        path.join(process.cwd(), 'prisma/initial-seed-data.json'),
-        path.join(process.cwd(), 'server/prisma/initial-seed-data.json')
-      ];
-      const foundSeed = seedDataCandidates.find(p => fs.existsSync(p));
-      if (foundSeed) {
-        try {
-          const raw = fs.readFileSync(foundSeed, 'utf-8');
-          const data = JSON.parse(raw);
-
-          // Seed categories
-          for (const cat of data.categories) {
-            await prisma.assetCategory.upsert({
-              where: { id: cat.id },
-              update: { code: cat.code, name: cat.name, description: cat.description },
-              create: { id: cat.id, code: cat.code, name: cat.name, description: cat.description }
-            });
-          }
-
-          // Seed departments
-          for (const dept of data.departments) {
-            await prisma.department.upsert({
-              where: { id: dept.id },
-              update: { code: dept.code, name: dept.name, location: dept.location, description: dept.description },
-              create: { id: dept.id, code: dept.code, name: dept.name, location: dept.location, description: dept.description }
-            });
-          }
-
-          // Seed users
-          for (const user of data.users) {
-            await prisma.user.upsert({
-              where: { username: user.username },
-              update: { fullName: user.fullName, role: user.role, departmentId: user.departmentId, password: user.password },
-              create: { username: user.username, password: user.password, fullName: user.fullName, role: user.role, departmentId: user.departmentId }
-            });
-          }
-
-          // Seed committee
-          if (data.committee && data.committee.length > 0) {
-            for (const mem of data.committee) {
-              await prisma.inventoryCommitteeMember.upsert({
-                where: { id: mem.id },
-                update: { fullName: mem.fullName, position: mem.position, role: mem.role, departmentId: mem.departmentId, scope: mem.scope, isActive: mem.isActive, displayOrder: mem.displayOrder },
-                create: { id: mem.id, fullName: mem.fullName, position: mem.position, role: mem.role, departmentId: mem.departmentId, scope: mem.scope, isActive: mem.isActive, displayOrder: mem.displayOrder }
-              });
-            }
-          }
-
-          // Seed assets in chunks
-          const chunkSize = 100;
-          for (let i = 0; i < data.assets.length; i += chunkSize) {
-            const chunk = data.assets.slice(i, i + chunkSize);
-            await Promise.all(
-              chunk.map((asset: any) =>
-                prisma.asset.upsert({
-                  where: { id: asset.id },
-                  update: {
-                    assetCode: asset.assetCode,
-                    oldAssetCode: asset.oldAssetCode || null,
-                    name: asset.name,
-                    categoryId: asset.categoryId,
-                    departmentId: asset.departmentId,
-                    location: asset.location,
-                    locationDetail: asset.locationDetail,
-                    assignedTo: asset.assignedTo,
-                    yearInUse: asset.yearInUse,
-                    originalPrice: asset.originalPrice,
-                    currentValue: asset.currentValue,
-                    depreciationRate: asset.depreciationRate,
-                    manufacturer: asset.manufacturer,
-                    countryOfOrigin: asset.countryOfOrigin,
-                    specifications: asset.specifications,
-                    status: asset.status,
-                    managingUnit: asset.managingUnit,
-                    floor: asset.floor,
-                    buildingAsset: asset.buildingAsset,
-                    bookQuantity: asset.bookQuantity,
-                    actualQuantity: asset.actualQuantity,
-                    quantityDifference: asset.quantityDifference,
-                    source: asset.source,
-                    fundingSource: asset.fundingSource,
-                    decisionNumber: asset.decisionNumber,
-                    note: asset.note,
-                    qrCode: asset.qrCode
-                  },
-                  create: {
-                    id: asset.id,
-                    assetCode: asset.assetCode,
-                    oldAssetCode: asset.oldAssetCode || null,
-                    name: asset.name,
-                    categoryId: asset.categoryId,
-                    departmentId: asset.departmentId,
-                    location: asset.location,
-                    locationDetail: asset.locationDetail,
-                    assignedTo: asset.assignedTo,
-                    yearInUse: asset.yearInUse,
-                    originalPrice: asset.originalPrice,
-                    currentValue: asset.currentValue,
-                    depreciationRate: asset.depreciationRate,
-                    manufacturer: asset.manufacturer,
-                    countryOfOrigin: asset.countryOfOrigin,
-                    specifications: asset.specifications,
-                    status: asset.status,
-                    managingUnit: asset.managingUnit,
-                    floor: asset.floor,
-                    buildingAsset: asset.buildingAsset,
-                    bookQuantity: asset.bookQuantity,
-                    actualQuantity: asset.actualQuantity,
-                    quantityDifference: asset.quantityDifference,
-                    source: asset.source,
-                    fundingSource: asset.fundingSource,
-                    decisionNumber: asset.decisionNumber,
-                    note: asset.note,
-                    qrCode: asset.qrCode
-                  }
-                })
-              )
-            );
-          }
-          console.log(`[Database] Successfully auto-seeded ${data.assets.length} assets into PostgreSQL database!`);
-        } catch (seedErr) {
-          console.error('[Database] Error auto-seeding data:', seedErr);
-        }
-      }
-    }
-
+    const isPg = (process.env.DATABASE_URL || '').toLowerCase().includes('postgres');
     const seedDataCandidates = [
       path.join(__dirname, '../prisma/initial-seed-data.json'),
       path.join(__dirname, '../../prisma/initial-seed-data.json'),
@@ -442,59 +312,283 @@ async function autoMigrateAndSeed() {
       path.join(process.cwd(), 'server/prisma/initial-seed-data.json')
     ];
     const foundSeed = seedDataCandidates.find(p => fs.existsSync(p));
+    let seedData: any = null;
+    if (foundSeed) {
+      try {
+        seedData = JSON.parse(fs.readFileSync(foundSeed, 'utf-8'));
+      } catch (parseErr) {
+        console.warn('[Database] Could not parse initial-seed-data.json:', parseErr);
+      }
+    }
+
+    const assetIdMap = new Map<number, number>();
+    const deptIdMap = new Map<number, number>();
+    const catIdMap = new Map<number, number>();
+
+    // 0. Auto-seed if database is empty or incomplete
+    const assetCount = await prisma.asset.count().catch(() => 0);
+    if (assetCount < 8000 && seedData) {
+      console.log(`[Database] Syncing canonical master dataset (${assetCount} -> ${seedData.assets?.length || 0} assets across all 16 departments)...`);
+      try {
+        if (isPg) {
+          await fixPostgresSequences(prisma).catch(() => {});
+        }
+
+        // Seed categories safely by code (preserve existing DB IDs if already created)
+        const existingCats = await prisma.assetCategory.findMany({ select: { id: true, code: true } });
+        const catByCode = new Map(existingCats.map((c) => [c.code, c.id]));
+        const catIdUsed = new Set(existingCats.map((c) => c.id));
+        for (const cat of seedData.categories || []) {
+          const existingCatId = catByCode.get(cat.code);
+          if (existingCatId) {
+            await prisma.assetCategory.update({
+              where: { id: existingCatId },
+              data: { name: cat.name, description: cat.description },
+            });
+            catIdMap.set(cat.id, existingCatId);
+          } else {
+            const created = await prisma.assetCategory.create({
+              data: {
+                ...(catIdUsed.has(cat.id) ? {} : { id: cat.id }),
+                code: cat.code,
+                name: cat.name,
+                description: cat.description,
+              },
+            });
+            catByCode.set(created.code, created.id);
+            catIdUsed.add(created.id);
+            catIdMap.set(cat.id, created.id);
+          }
+        }
+
+        // Seed departments safely by code
+        const existingDepts = await prisma.department.findMany({ select: { id: true, code: true } });
+        const deptByCode = new Map(existingDepts.map((d) => [d.code, d.id]));
+        const deptIdUsed = new Set(existingDepts.map((d) => d.id));
+        for (const dept of seedData.departments || []) {
+          const existingDeptId = deptByCode.get(dept.code);
+          if (existingDeptId) {
+            await prisma.department.update({
+              where: { id: existingDeptId },
+              data: { name: dept.name, location: dept.location, description: dept.description },
+            });
+            deptIdMap.set(dept.id, existingDeptId);
+          } else {
+            const created = await prisma.department.create({
+              data: {
+                ...(deptIdUsed.has(dept.id) ? {} : { id: dept.id }),
+                code: dept.code,
+                name: dept.name,
+                location: dept.location,
+                description: dept.description,
+              },
+            });
+            deptByCode.set(created.code, created.id);
+            deptIdUsed.add(created.id);
+            deptIdMap.set(dept.id, created.id);
+          }
+        }
+
+        // Seed users safely by username
+        for (const user of seedData.users || []) {
+          const mappedDeptId = user.departmentId ? (deptIdMap.get(user.departmentId) ?? user.departmentId) : null;
+          await prisma.user.upsert({
+            where: { username: user.username },
+            update: { fullName: user.fullName, role: user.role, departmentId: mappedDeptId, password: user.password },
+            create: { username: user.username, password: user.password, fullName: user.fullName, role: user.role, departmentId: mappedDeptId },
+          });
+        }
+
+        // Seed committee
+        if (Array.isArray(seedData.committee) && seedData.committee.length > 0) {
+          for (const mem of seedData.committee) {
+            const mappedDeptId = mem.departmentId ? (deptIdMap.get(mem.departmentId) ?? mem.departmentId) : null;
+            await prisma.inventoryCommitteeMember.upsert({
+              where: { id: mem.id },
+              update: {
+                fullName: mem.fullName,
+                position: mem.position,
+                role: mem.role,
+                departmentId: mappedDeptId,
+                scope: mem.scope,
+                isActive: mem.isActive,
+                displayOrder: mem.displayOrder,
+              },
+              create: {
+                id: mem.id,
+                fullName: mem.fullName,
+                position: mem.position,
+                role: mem.role,
+                departmentId: mappedDeptId,
+                scope: mem.scope,
+                isActive: mem.isActive,
+                displayOrder: mem.displayOrder,
+              },
+            }).catch(() => {});
+          }
+        }
+
+        // Deduplicate assets by assetCode and reconcile safely against existing DB IDs/assetCodes/qrCodes
+        const dedupedAssetsMap = new Map<string, any>();
+        for (const a of seedData.assets || []) {
+          if (a?.assetCode && !dedupedAssetsMap.has(a.assetCode)) {
+            dedupedAssetsMap.set(a.assetCode, a);
+          }
+        }
+        const dedupedAssets = Array.from(dedupedAssetsMap.values());
+
+        const existingAssets = await prisma.asset.findMany({
+          select: { id: true, assetCode: true, qrCode: true },
+        });
+        const codeToDbId = new Map<string, number>();
+        const dbIdSet = new Set<number>();
+        const qrOwnerMap = new Map<string, number>();
+        for (const ex of existingAssets) {
+          codeToDbId.set(ex.assetCode, ex.id);
+          dbIdSet.add(ex.id);
+          if (ex.qrCode) qrOwnerMap.set(ex.qrCode, ex.id);
+        }
+
+        if (isPg) {
+          await fixPostgresSequences(prisma).catch(() => {});
+        }
+
+        const chunkSize = 50;
+        for (let i = 0; i < dedupedAssets.length; i += chunkSize) {
+          const chunk = dedupedAssets.slice(i, i + chunkSize);
+          await Promise.all(
+            chunk.map(async (asset: any) => {
+              const mappedCatId = catIdMap.get(asset.categoryId) ?? asset.categoryId;
+              const mappedDeptId = deptIdMap.get(asset.departmentId) ?? asset.departmentId;
+              const cleanFloor = normalizeFloorLabel(asset.floor);
+              const existingDbId = codeToDbId.get(asset.assetCode);
+
+              const safeQrCode =
+                asset.qrCode && (!qrOwnerMap.has(asset.qrCode) || qrOwnerMap.get(asset.qrCode) === existingDbId)
+                  ? asset.qrCode
+                  : null;
+              if (safeQrCode && existingDbId) {
+                qrOwnerMap.set(safeQrCode, existingDbId);
+              }
+
+              const baseFields = {
+                assetCode: asset.assetCode,
+                oldAssetCode: asset.oldAssetCode || null,
+                name: asset.name,
+                categoryId: mappedCatId,
+                departmentId: mappedDeptId,
+                location: asset.location,
+                locationDetail: asset.locationDetail,
+                assignedTo: asset.assignedTo,
+                yearInUse: asset.yearInUse,
+                originalPrice: asset.originalPrice,
+                currentValue: asset.currentValue,
+                depreciationRate: asset.depreciationRate,
+                manufacturer: asset.manufacturer,
+                countryOfOrigin: asset.countryOfOrigin,
+                specifications: asset.specifications,
+                status: asset.status,
+                managingUnit: asset.managingUnit,
+                floor: cleanFloor,
+                buildingAsset: asset.buildingAsset,
+                bookQuantity: asset.bookQuantity,
+                actualQuantity: asset.actualQuantity,
+                quantityDifference: asset.quantityDifference,
+                source: asset.source,
+                fundingSource: asset.fundingSource,
+                decisionNumber: asset.decisionNumber,
+                note: asset.note,
+                ...(asset.assetGroup !== undefined ? { assetGroup: asset.assetGroup } : {}),
+                ...(safeQrCode ? { qrCode: safeQrCode } : {}),
+              };
+
+              if (existingDbId) {
+                await prisma.asset.update({
+                  where: { id: existingDbId },
+                  data: baseFields,
+                });
+                assetIdMap.set(asset.id, existingDbId);
+              } else {
+                const canUseSeedId = typeof asset.id === 'number' && !dbIdSet.has(asset.id);
+                if (canUseSeedId) dbIdSet.add(asset.id);
+                const created = await prisma.asset.create({
+                  data: {
+                    ...(canUseSeedId ? { id: asset.id } : {}),
+                    ...baseFields,
+                  },
+                });
+                codeToDbId.set(created.assetCode, created.id);
+                dbIdSet.add(created.id);
+                if (created.qrCode) qrOwnerMap.set(created.qrCode, created.id);
+                assetIdMap.set(asset.id, created.id);
+              }
+            })
+          );
+        }
+
+        if (isPg) {
+          await fixPostgresSequences(prisma).catch(() => {});
+        }
+        console.log(`[Database] Successfully auto-seeded ${dedupedAssets.length} canonical assets!`);
+      } catch (seedErr) {
+        console.error('[Database] Error auto-seeding data:', seedErr);
+      }
+    }
+
+    // Ensure all DB floor values use canonical Vietnamese floor names ('Tầng Hầm', 'Tầng 1'..'Tầng 7', ...)
+    try {
+      const distinctFloors = await prisma.asset.groupBy({ by: ['floor'] });
+      for (const row of distinctFloors) {
+        if (row.floor === null) continue;
+        const normalized = normalizeFloorLabel(row.floor);
+        if (normalized !== row.floor) {
+          await prisma.asset.updateMany({
+            where: { floor: row.floor },
+            data: { floor: normalized },
+          });
+        }
+      }
+    } catch {}
+
+    const validAssetIds = new Set(
+      (await prisma.asset.findMany({ select: { id: true } })).map((a) => a.id)
+    );
 
     // Ensure Calibrations are seeded (Hiệu chuẩn / Kiểm định TBYT)
     const calibCount = await prisma.calibrationRecord.count().catch(() => 0);
-    if (calibCount === 0 && foundSeed) {
+    if (calibCount === 0 && seedData?.calibrations?.length > 0) {
       try {
-        const raw = fs.readFileSync(foundSeed, 'utf-8');
-        const data = JSON.parse(raw);
-        if (data.calibrations && data.calibrations.length > 0) {
-          console.log(`[Database] Auto-seeding ${data.calibrations.length} calibration records for TBYT...`);
-          for (const cal of data.calibrations) {
-            await prisma.calibrationRecord.upsert({
-              where: { id: cal.id },
-              update: {
-                assetId: cal.assetId,
-                calibrationDate: new Date(cal.calibrationDate),
-                nextCalibrationDate: cal.nextCalibrationDate ? new Date(cal.nextCalibrationDate) : null,
-                performedBy: cal.performedBy,
-                vendor: cal.vendor,
-                result: cal.result,
-                certificateNumber: cal.certificateNumber,
-                note: cal.note,
-                serviceType: cal.serviceType,
-                servicePackage: cal.servicePackage,
-                cost: cal.cost,
-                decisionNumber: cal.decisionNumber,
-                acceptanceMembers: cal.acceptanceMembers,
-                fundingSource: cal.fundingSource,
-                deviceStatusAfter: cal.deviceStatusAfter,
-                departmentLocation: cal.departmentLocation
-              },
-              create: {
-                id: cal.id,
-                assetId: cal.assetId,
-                calibrationDate: new Date(cal.calibrationDate),
-                nextCalibrationDate: cal.nextCalibrationDate ? new Date(cal.nextCalibrationDate) : null,
-                performedBy: cal.performedBy,
-                vendor: cal.vendor,
-                result: cal.result,
-                certificateNumber: cal.certificateNumber,
-                note: cal.note,
-                serviceType: cal.serviceType,
-                servicePackage: cal.servicePackage,
-                cost: cal.cost,
-                decisionNumber: cal.decisionNumber,
-                acceptanceMembers: cal.acceptanceMembers,
-                fundingSource: cal.fundingSource,
-                deviceStatusAfter: cal.deviceStatusAfter,
-                departmentLocation: cal.departmentLocation
-              }
-            });
-          }
-          console.log(`[Database] Successfully seeded ${data.calibrations.length} calibration records!`);
+        console.log(`[Database] Auto-seeding ${seedData.calibrations.length} calibration records for TBYT...`);
+        let seededCals = 0;
+        for (const cal of seedData.calibrations) {
+          const targetAssetId = assetIdMap.get(cal.assetId) ?? cal.assetId;
+          if (!validAssetIds.has(targetAssetId)) continue;
+          const calFields = {
+            assetId: targetAssetId,
+            calibrationDate: new Date(cal.calibrationDate),
+            nextCalibrationDate: cal.nextCalibrationDate ? new Date(cal.nextCalibrationDate) : null,
+            performedBy: cal.performedBy,
+            vendor: cal.vendor,
+            result: cal.result,
+            certificateNumber: cal.certificateNumber,
+            note: cal.note,
+            serviceType: cal.serviceType,
+            servicePackage: cal.servicePackage,
+            cost: cal.cost,
+            decisionNumber: cal.decisionNumber,
+            acceptanceMembers: cal.acceptanceMembers,
+            fundingSource: cal.fundingSource,
+            deviceStatusAfter: cal.deviceStatusAfter,
+            departmentLocation: cal.departmentLocation,
+          };
+          await prisma.calibrationRecord.upsert({
+            where: { id: cal.id },
+            update: calFields,
+            create: { id: cal.id, ...calFields },
+          });
+          seededCals++;
         }
+        console.log(`[Database] Successfully seeded ${seededCals} calibration records!`);
       } catch (err) {
         console.error('[Database] Error seeding calibration records:', err);
       }
@@ -502,72 +596,48 @@ async function autoMigrateAndSeed() {
 
     // Ensure Maintenance/Repair records are seeded (Sửa chữa / Bảo trì TBYT & CNTT)
     const maintCount = await prisma.maintenanceRequest.count().catch(() => 0);
-    if (maintCount === 0 && foundSeed) {
+    if (maintCount === 0 && seedData?.maintenance?.length > 0) {
       try {
-        const raw = fs.readFileSync(foundSeed, 'utf-8');
-        const data = JSON.parse(raw);
-        if (data.maintenance && data.maintenance.length > 0) {
-          console.log(`[Database] Auto-seeding ${data.maintenance.length} maintenance/repair records...`);
-          for (const m of data.maintenance) {
-            await prisma.maintenanceRequest.upsert({
-              where: { id: m.id },
-              update: {
-                assetId: m.assetId,
-                requestedBy: m.requestedBy,
-                contactPhone: m.contactPhone,
-                departmentId: m.departmentId,
-                managingUnit: m.managingUnit,
-                locationDetail: m.locationDetail,
-                issueDescription: m.issueDescription,
-                priority: m.priority,
-                status: m.status,
-                repairCost: m.repairCost,
-                repairVendor: m.repairVendor,
-                repairNote: m.repairNote,
-                technicianName: m.technicianName,
-                maintenanceType: m.maintenanceType,
-                servicePackage: m.servicePackage,
-                replacementParts: m.replacementParts,
-                acceptanceMembers: m.acceptanceMembers,
-                fundingSource: m.fundingSource,
-                decisionNumber: m.decisionNumber,
-                deviceStatusAfter: m.deviceStatusAfter,
-                proposalDate: m.proposalDate ? new Date(m.proposalDate) : null,
-                approvalDate: m.approvalDate ? new Date(m.approvalDate) : null,
-                requestDate: m.requestDate ? new Date(m.requestDate) : new Date(),
-                completedDate: m.completedDate ? new Date(m.completedDate) : null
-              },
-              create: {
-                id: m.id,
-                assetId: m.assetId,
-                requestedBy: m.requestedBy,
-                contactPhone: m.contactPhone,
-                departmentId: m.departmentId,
-                managingUnit: m.managingUnit,
-                locationDetail: m.locationDetail,
-                issueDescription: m.issueDescription,
-                priority: m.priority,
-                status: m.status,
-                repairCost: m.repairCost,
-                repairVendor: m.repairVendor,
-                repairNote: m.repairNote,
-                technicianName: m.technicianName,
-                maintenanceType: m.maintenanceType,
-                servicePackage: m.servicePackage,
-                replacementParts: m.replacementParts,
-                acceptanceMembers: m.acceptanceMembers,
-                fundingSource: m.fundingSource,
-                decisionNumber: m.decisionNumber,
-                deviceStatusAfter: m.deviceStatusAfter,
-                proposalDate: m.proposalDate ? new Date(m.proposalDate) : null,
-                approvalDate: m.approvalDate ? new Date(m.approvalDate) : null,
-                requestDate: m.requestDate ? new Date(m.requestDate) : new Date(),
-                completedDate: m.completedDate ? new Date(m.completedDate) : null
-              }
-            });
-          }
-          console.log(`[Database] Successfully seeded ${data.maintenance.length} maintenance records!`);
+        console.log(`[Database] Auto-seeding ${seedData.maintenance.length} maintenance/repair records...`);
+        let seededMaint = 0;
+        for (const m of seedData.maintenance) {
+          const targetAssetId = assetIdMap.get(m.assetId) ?? m.assetId;
+          const targetDeptId = deptIdMap.get(m.departmentId) ?? m.departmentId;
+          if (!validAssetIds.has(targetAssetId)) continue;
+          const mFields = {
+            assetId: targetAssetId,
+            requestedBy: m.requestedBy,
+            contactPhone: m.contactPhone,
+            departmentId: targetDeptId,
+            managingUnit: m.managingUnit,
+            locationDetail: m.locationDetail,
+            issueDescription: m.issueDescription,
+            priority: m.priority,
+            status: m.status,
+            repairCost: m.repairCost,
+            repairVendor: m.repairVendor,
+            repairNote: m.repairNote,
+            technicianName: m.technicianName,
+            maintenanceType: m.maintenanceType,
+            servicePackage: m.servicePackage,
+            replacementParts: m.replacementParts,
+            acceptanceMembers: m.acceptanceMembers,
+            fundingSource: m.fundingSource,
+            decisionNumber: m.decisionNumber,
+            deviceStatusAfter: m.deviceStatusAfter,
+            proposalDate: m.proposalDate ? new Date(m.proposalDate) : null,
+            approvalDate: m.approvalDate ? new Date(m.approvalDate) : null,
+            requestDate: m.requestDate ? new Date(m.requestDate) : new Date(),
+            completedDate: m.completedDate ? new Date(m.completedDate) : null,
+          };
+          await prisma.maintenanceRequest.upsert({
+            where: { id: m.id },
+            update: mFields,
+            create: { id: m.id, ...mFields },
+          });
+          seededMaint++;
         }
+        console.log(`[Database] Successfully seeded ${seededMaint} maintenance records!`);
       } catch (err) {
         console.error('[Database] Error seeding maintenance records:', err);
       }
@@ -575,35 +645,31 @@ async function autoMigrateAndSeed() {
 
     // Ensure Campaigns are seeded
     const campCount = await prisma.disposalCampaign.count().catch(() => 0);
-    if (campCount === 0 && foundSeed) {
+    if (campCount === 0 && seedData?.campaigns?.length > 0) {
       try {
-        const raw = fs.readFileSync(foundSeed, 'utf-8');
-        const data = JSON.parse(raw);
-        if (data.campaigns && data.campaigns.length > 0) {
-          for (const c of data.campaigns) {
-            await prisma.disposalCampaign.upsert({
-              where: { id: c.id },
-              update: {
-                title: c.title,
-                campaignCode: c.campaignCode,
-                startDate: new Date(c.startDate),
-                endDate: c.endDate ? new Date(c.endDate) : null,
-                status: c.status,
-                description: c.description,
-                issuedBy: c.issuedBy
-              },
-              create: {
-                id: c.id,
-                title: c.title,
-                campaignCode: c.campaignCode,
-                startDate: new Date(c.startDate),
-                endDate: c.endDate ? new Date(c.endDate) : null,
-                status: c.status,
-                description: c.description,
-                issuedBy: c.issuedBy
-              }
-            });
-          }
+        for (const c of seedData.campaigns) {
+          await prisma.disposalCampaign.upsert({
+            where: { id: c.id },
+            update: {
+              title: c.title,
+              campaignCode: c.campaignCode,
+              startDate: new Date(c.startDate),
+              endDate: c.endDate ? new Date(c.endDate) : null,
+              status: c.status,
+              description: c.description,
+              issuedBy: c.issuedBy,
+            },
+            create: {
+              id: c.id,
+              title: c.title,
+              campaignCode: c.campaignCode,
+              startDate: new Date(c.startDate),
+              endDate: c.endDate ? new Date(c.endDate) : null,
+              status: c.status,
+              description: c.description,
+              issuedBy: c.issuedBy,
+            },
+          });
         }
       } catch (err) {
         console.error('[Database] Error seeding disposal campaigns:', err);

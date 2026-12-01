@@ -4,6 +4,7 @@ import { requireAuth, requireRoles, canAccessAssetRecord } from '../middleware/a
 import QRCode from 'qrcode';
 import { v4 as uuidv4 } from 'uuid';
 import { syncCnttRecords } from '../syncCnttData';
+import { getFloorFilterVariants, normalizeFloorLabel } from '../utils/floorUtils';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -491,10 +492,13 @@ router.get('/', requireAuth, async (req: any, res) => {
   const fullAndFilters = [...andFilters];
   if (floor && typeof floor === 'string' && floor.trim() && floor !== 'Tất cả tầng') {
     const fl = floor.trim();
-    if (fl === 'NONE' || fl === 'Chưa gắn tầng') {
+    if (fl === 'NONE' || fl === 'Chưa gắn tầng' || fl === 'Dùng chung') {
       fullAndFilters.push({ OR: [{ floor: null }, { floor: '' }] });
     } else {
-      fullAndFilters.push({ floor: fl });
+      const variants = getFloorFilterVariants(fl);
+      fullAndFilters.push({
+        OR: variants.map((v) => ({ floor: { equals: v, mode: 'insensitive' as const } })),
+      });
     }
   }
   const where: any = fullAndFilters.length > 0 ? { AND: fullAndFilters } : {};
@@ -537,7 +541,7 @@ router.get('/', requireAuth, async (req: any, res) => {
     // Build live facets
     const floorFacets: Record<string, number> = {};
     for (const fg of floorGroupCounts) {
-      const k = fg.floor && fg.floor.trim() ? fg.floor.trim() : 'NONE';
+      const k = normalizeFloorLabel(fg.floor) || 'NONE';
       floorFacets[k] = (floorFacets[k] || 0) + fg._count._all;
     }
 
@@ -741,7 +745,7 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       countryOfOrigin: countryOfOrigin || null,
       specifications: specifications || null,
       status: status || 'DANG_SU_DUNG',
-      floor: floor || null,
+      floor: normalizeFloorLabel(floor),
       buildingAsset: parseInt(buildingAsset) || 0,
       assetGroup: assetGroup || null,
       bookQuantity: parseInt(bookQuantity) || 1,
@@ -809,7 +813,7 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     if (countryOfOrigin !== undefined) data.countryOfOrigin = countryOfOrigin;
     if (specifications !== undefined) data.specifications = specifications;
     if (status !== undefined) data.status = status;
-    if (floor !== undefined) data.floor = floor;
+    if (floor !== undefined) data.floor = normalizeFloorLabel(floor);
     if (buildingAsset !== undefined) data.buildingAsset = parseInt(buildingAsset) || 0;
     if (assetGroup !== undefined) data.assetGroup = assetGroup || null;
     if (bookQuantity !== undefined) data.bookQuantity = parseInt(bookQuantity) || 1;

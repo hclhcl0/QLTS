@@ -660,9 +660,6 @@ export default function Assets() {
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
-                  if (tab.id === 'TCHC_HC' || tab.id === 'TCHC_TOANHA') {
-                    setQuickFacetMode('function');
-                  }
                   if (selectedAssetGroup) {
                     const meta = TCHC_GROUP_META[selectedAssetGroup];
                     const keepGroup =
@@ -1024,7 +1021,12 @@ export default function Assets() {
             {quickFacetMode === 'floor' &&
               FLOOR_PILL_OPTIONS.map((fl) => {
                 const active = selectedFloor === fl.value;
-                const count = fl.value === 'Tất cả tầng' ? undefined : facets?.floors?.[fl.value] ?? 0;
+                const count =
+                  fl.value === 'Tất cả tầng'
+                    ? undefined
+                    : facets?.floors
+                    ? facets.floors[fl.value] ?? 0
+                    : undefined;
                 if (fl.value !== 'Tất cả tầng' && count === 0 && !active) return null;
                 return (
                   <button
@@ -1107,10 +1109,11 @@ export default function Assets() {
                 );
               })}
           </div>
+        </div>
 
-          {/* Removable Active Filter Chips Summary */}
-          {hasAnyFilter && (
-            <div className="flex items-center gap-1 flex-wrap">
+        {/* Removable Active Filter Chips Summary (always visible on mobile & desktop) */}
+        {hasAnyFilter && (
+          <div className="flex items-center gap-1 flex-wrap pt-1.5 border-t border-slate-100">
               {debouncedSearch && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
                   <span>Tìm: "{debouncedSearch}"</span>
@@ -1172,7 +1175,6 @@ export default function Assets() {
               </button>
             </div>
           )}
-        </div>
 
         {/* Collapsible Advanced Drawer (2nd-Level Sort, Facility, Category, Page Size) */}
         {showAdvancedFilters && (
