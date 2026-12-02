@@ -4,7 +4,12 @@ import { requireAuth, requireRoles, canAccessAssetRecord } from '../middleware/a
 import QRCode from 'qrcode';
 import { v4 as uuidv4 } from 'uuid';
 import { syncCnttRecords } from '../syncCnttData';
-import { getFloorFilterVariants, normalizeFloorLabel } from '../utils/floorUtils';
+import {
+  buildFloorPrismaCondition,
+  buildRoomPrismaCondition,
+  inferFloorFromLocationDetail,
+  normalizeFloorLabel,
+} from '../utils/floorUtils';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -434,6 +439,7 @@ router.get('/', requireAuth, async (req: any, res) => {
     location,
     managingUnit,
     floor,
+    locationDetail,
     buildingAsset,
     assetGroup,
     sortBy = 'assetCode',
@@ -487,20 +493,19 @@ router.get('/', requireAuth, async (req: any, res) => {
     }
   }
 
-  // Floor filter applied after base filters so we can also compute floor facet counts cleanly
+  // Floor & Room filters applied cleanly on top of base filters for facet computation
   const baseWhere: any = andFilters.length > 0 ? { AND: andFilters } : {};
-  const fullAndFilters = [...andFilters];
-  if (floor && typeof floor === 'string' && floor.trim() && floor !== 'Tất cả tầng') {
-    const fl = floor.trim();
-    if (fl === 'NONE' || fl === 'Chưa gắn tầng' || fl === 'Dùng chung') {
-      fullAndFilters.push({ OR: [{ floor: null }, { floor: '' }] });
-    } else {
-      const variants = getFloorFilterVariants(fl);
-      fullAndFilters.push({
-        OR: variants.map((v) => ({ floor: { equals: v, mode: 'insensitive' as const } })),
-      });
-    }
-  }
+  const floorCond = buildFloorPrismaCondition(floor);
+  const roomCond = buildRoomPrismaCondition(locationDetail);
+
+  const roomFacetFilters = [...andFilters, ...(floorCond ? [floorCond] : [])];
+  const roomFacetWhere: any = roomFacetFilters.length > 0 ? { AND: roomFacetFilters } : {};
+
+  const fullAndFilters = [
+    ...andFilters,
+    ...(floorCond ? [floorCond] : []),
+    ...(roomCond ? [roomCond] : []),
+  ];
   const where: any = fullAndFilters.length > 0 ? { AND: fullAndFilters } : {};
 
   try {
@@ -511,8 +516,8 @@ router.get('/', requireAuth, async (req: any, res) => {
     const validSortOrder2: 'asc' | 'desc' =
       (sortOrder2 as string)?.toLowerCase() === 'desc' ? 'desc' : 'asc';
 
-    // Fetch base matched records & floor distribution in parallel
-    const [allMatched, floorGroupCounts] = await Promise.all([
+    // Fetch matched records, floor facets, and room facets in parallel
+    const [allMatched, floorGroupCounts, roomGroupCounts] = await Promise.all([
       prisma.asset.findMany({
         where,
         include: {
@@ -523,6 +528,11 @@ router.get('/', requireAuth, async (req: any, res) => {
       prisma.asset.groupBy({
         by: ['floor'],
         where: baseWhere,
+        _count: { _all: true },
+      }),
+      prisma.asset.groupBy({
+        by: ['locationDetail'],
+        where: roomFacetWhere,
         _count: { _all: true },
       }),
     ]);
@@ -544,6 +554,20 @@ router.get('/', requireAuth, async (req: any, res) => {
       const k = normalizeFloorLabel(fg.floor) || 'NONE';
       floorFacets[k] = (floorFacets[k] || 0) + fg._count._all;
     }
+
+    const roomFacetMap = new Map<string, number>();
+    for (const rg of roomGroupCounts) {
+      const k = rg.locationDetail && rg.locationDetail.trim() ? rg.locationDetail.trim() : 'NONE';
+      roomFacetMap.set(k, (roomFacetMap.get(k) || 0) + rg._count._all);
+    }
+    const roomFacets = Array.from(roomFacetMap.entries())
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === 'NONE') return 1;
+        if (b.value === 'NONE') return -1;
+        if (b.count !== a.count) return b.count - a.count;
+        return viCollator.compare(a.value, b.value);
+      });
 
     const functionFacets: Record<string, number> = {};
     const statusFacets: Record<string, number> = {};
@@ -623,6 +647,11 @@ router.get('/', requireAuth, async (req: any, res) => {
           gLabel = item.department?.name || 'Chưa phân bổ Khoa / Phòng';
           gSub = item.department?.code ? `Mã đơn vị: ${item.department.code}` : '';
           gOrder = item.departmentId || 999;
+        } else if (gMode === 'locationDetail') {
+          gKey = item.locationDetail && item.locationDetail.trim() ? item.locationDetail.trim() : 'NONE';
+          gLabel = gKey === 'NONE' ? 'Chưa gắn phòng làm việc cụ thể' : gKey;
+          gSub = [item.floor, item.department?.name].filter(Boolean).join(' · ') || 'Vị trí phòng làm việc';
+          gOrder = gKey === 'NONE' ? 999 : 1;
         } else if (gMode === 'location') {
           gKey = item.location || 'Cơ sở 1';
           gLabel = gKey;
@@ -671,6 +700,7 @@ router.get('/', requireAuth, async (req: any, res) => {
       assets,
       facets: {
         floors: floorFacets,
+        rooms: roomFacets,
         functions: functionFacets,
         statuses: statusFacets,
       },
@@ -745,7 +775,7 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       countryOfOrigin: countryOfOrigin || null,
       specifications: specifications || null,
       status: status || 'DANG_SU_DUNG',
-      floor: normalizeFloorLabel(floor),
+      floor: normalizeFloorLabel(floor) ?? inferFloorFromLocationDetail(locationDetail),
       buildingAsset: parseInt(buildingAsset) || 0,
       assetGroup: assetGroup || null,
       bookQuantity: parseInt(bookQuantity) || 1,

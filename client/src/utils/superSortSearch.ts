@@ -99,6 +99,7 @@ export const GROUP_BY_OPTIONS: { value: string; label: string; shortLabel: strin
   { value: '', label: 'Danh sách phẳng (Không gom)', shortLabel: 'Bảng phẳng' },
   { value: 'function', label: 'Gom theo Nhóm chức năng (TBYT · CNTT · 6 nhóm TCHC)', shortLabel: 'Theo Chức năng' },
   { value: 'floor', label: 'Gom theo Tầng tòa nhà (Hầm → T1..T7 → Mái → KLCTN)', shortLabel: 'Theo Tầng' },
+  { value: 'locationDetail', label: 'Gom theo Phòng làm việc / Vị trí cụ thể', shortLabel: 'Theo Phòng LV' },
   { value: 'managingUnit', label: 'Gom theo Đơn vị quản lý (4 Khối)', shortLabel: 'Theo Đơn vị QL' },
   { value: 'department', label: 'Gom theo Khoa / Phòng sử dụng (16 Khoa/Phòng)', shortLabel: 'Theo Khoa/Phòng' },
   { value: 'location', label: 'Gom theo Cơ sở (Cơ sở 1 / Cơ sở 2)', shortLabel: 'Theo Cơ sở' },

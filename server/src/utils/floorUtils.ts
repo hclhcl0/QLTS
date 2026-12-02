@@ -37,10 +37,55 @@ export function normalizeFloorLabel(raw?: string | null): string | null {
   return trimmed;
 }
 
+/** Infers canonical floor from a room/locationDetail label when explicit floor is missing. */
+export function inferFloorFromLocationDetail(locationDetail?: string | null): string | null {
+  if (!locationDetail) return null;
+  const trimmed = locationDetail.trim();
+  if (!trimmed) return null;
+
+  if (/\bklctn\b/i.test(trimmed)) {
+    return 'Khối phụ trợ (KLCTN)';
+  }
+  const namedMatch =
+    trimmed.match(/(?:^|[\s(])(?:tầng|tang)\s*([1-7]|hầm|ham|mái|mai)(?:[\s)]|$)/i) ||
+    trimmed.match(/(?:^|[\s(])t([1-7])(?:[\s)]|$)/i);
+  if (!namedMatch) return null;
+
+  const token = namedMatch[1].toLowerCase();
+  if (token === 'hầm' || token === 'ham') return 'Tầng Hầm';
+  if (token === 'mái' || token === 'mai') return 'Tầng Mái';
+  return `Tầng ${token}`;
+}
+
 /** Returns known string variants matching a requested floor filter value. */
 export function getFloorFilterVariants(fl: string): string[] {
   const canonical = normalizeFloorLabel(fl) || fl.trim();
   const variants = CANONICAL_FLOOR_ALIAS_MAP[canonical];
   if (variants) return Array.from(new Set([canonical, fl.trim(), ...variants]));
   return [fl.trim()];
+}
+
+/** Builds a Prisma WHERE condition for floor filtering, including NONE/unassigned and variants. */
+export function buildFloorPrismaCondition(floor: unknown): Record<string, any> | null {
+  if (!floor || typeof floor !== 'string') return null;
+  const fl = floor.trim();
+  if (!fl || fl === 'Tất cả tầng') return null;
+  if (fl === 'NONE' || fl === 'Chưa gắn tầng' || fl === 'Dùng chung') {
+    return { OR: [{ floor: null }, { floor: '' }] };
+  }
+  const variants = getFloorFilterVariants(fl);
+  return {
+    OR: variants.map((v) => ({ floor: { equals: v, mode: 'insensitive' as const } })),
+  };
+}
+
+/** Builds a Prisma WHERE condition for room (locationDetail) filtering. */
+export function buildRoomPrismaCondition(locationDetail: unknown): Record<string, any> | null {
+  if (!locationDetail || typeof locationDetail !== 'string') return null;
+  const rm = locationDetail.trim();
+  if (!rm || rm === 'Tất cả phòng') return null;
+  if (rm === 'NONE' || rm === 'Chưa gắn phòng') {
+    return { OR: [{ locationDetail: null }, { locationDetail: '' }] };
+  }
+  return { locationDetail: { equals: rm, mode: 'insensitive' as const } };
 }

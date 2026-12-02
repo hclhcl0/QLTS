@@ -22,7 +22,7 @@ import { requireAuth, requireAdmin } from './middleware/auth';
 import { getTelegramConfig, maskBotToken, sendTelegramMessage } from './services/telegram';
 import { syncTbytRecords, fixPostgresSequences } from './syncTbytData';
 import { syncCnttRecords } from './syncCnttData';
-import { normalizeFloorLabel } from './utils/floorUtils';
+import { inferFloorFromLocationDetail, normalizeFloorLabel } from './utils/floorUtils';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -327,7 +327,7 @@ async function autoMigrateAndSeed() {
 
     // 0. Auto-seed if database is empty or incomplete
     const assetCount = await prisma.asset.count().catch(() => 0);
-    if (assetCount < 8000 && seedData) {
+    if (assetCount < 8500 && seedData) {
       console.log(`[Database] Syncing canonical master dataset (${assetCount} -> ${seedData.assets?.length || 0} assets across all 16 departments)...`);
       try {
         if (isPg) {
@@ -453,89 +453,112 @@ async function autoMigrateAndSeed() {
           await fixPostgresSequences(prisma).catch(() => {});
         }
 
-        const chunkSize = 50;
-        for (let i = 0; i < dedupedAssets.length; i += chunkSize) {
-          const chunk = dedupedAssets.slice(i, i + chunkSize);
+        const toUpdate: Array<{ id: number; data: any }> = [];
+        const toCreate: any[] = [];
+
+        for (const asset of dedupedAssets) {
+          const mappedCatId = catIdMap.get(asset.categoryId) ?? asset.categoryId;
+          const mappedDeptId = deptIdMap.get(asset.departmentId) ?? asset.departmentId;
+          const cleanFloor = normalizeFloorLabel(asset.floor) ?? inferFloorFromLocationDetail(asset.locationDetail);
+          const existingDbId = codeToDbId.get(asset.assetCode);
+
+          const qrOwner = asset.qrCode ? qrOwnerMap.get(asset.qrCode) : undefined;
+          const safeQrCode =
+            asset.qrCode && (qrOwner === undefined || (existingDbId !== undefined && qrOwner === existingDbId))
+              ? asset.qrCode
+              : null;
+
+          if (safeQrCode) {
+            qrOwnerMap.set(safeQrCode, existingDbId ?? asset.id ?? -1);
+          }
+
+          const baseFields = {
+            assetCode: asset.assetCode,
+            oldAssetCode: asset.oldAssetCode || null,
+            name: asset.name,
+            categoryId: mappedCatId,
+            departmentId: mappedDeptId,
+            location: asset.location,
+            locationDetail: asset.locationDetail,
+            assignedTo: asset.assignedTo,
+            yearInUse: asset.yearInUse,
+            originalPrice: asset.originalPrice,
+            currentValue: asset.currentValue,
+            depreciationRate: asset.depreciationRate,
+            manufacturer: asset.manufacturer,
+            countryOfOrigin: asset.countryOfOrigin,
+            specifications: asset.specifications,
+            status: asset.status,
+            managingUnit: asset.managingUnit,
+            floor: cleanFloor,
+            buildingAsset: asset.buildingAsset,
+            bookQuantity: asset.bookQuantity,
+            actualQuantity: asset.actualQuantity,
+            quantityDifference: asset.quantityDifference,
+            source: asset.source,
+            fundingSource: asset.fundingSource,
+            decisionNumber: asset.decisionNumber,
+            note: asset.note,
+            ...(asset.assetGroup !== undefined ? { assetGroup: asset.assetGroup } : {}),
+            ...(safeQrCode ? { qrCode: safeQrCode } : {}),
+          };
+
+          if (existingDbId) {
+            toUpdate.push({ id: existingDbId, data: baseFields });
+          } else {
+            const canUseSeedId = typeof asset.id === 'number' && !dbIdSet.has(asset.id);
+            if (canUseSeedId) dbIdSet.add(asset.id);
+            toCreate.push({
+              ...(canUseSeedId ? { id: asset.id } : {}),
+              ...baseFields,
+            });
+          }
+        }
+
+        // Update existing matched rows in small pool-safe batches
+        for (let i = 0; i < toUpdate.length; i += 10) {
+          const batch = toUpdate.slice(i, i + 10);
           await Promise.all(
-            chunk.map(async (asset: any) => {
-              const mappedCatId = catIdMap.get(asset.categoryId) ?? asset.categoryId;
-              const mappedDeptId = deptIdMap.get(asset.departmentId) ?? asset.departmentId;
-              const cleanFloor = normalizeFloorLabel(asset.floor);
-              const existingDbId = codeToDbId.get(asset.assetCode);
-
-              const safeQrCode =
-                asset.qrCode && (!qrOwnerMap.has(asset.qrCode) || qrOwnerMap.get(asset.qrCode) === existingDbId)
-                  ? asset.qrCode
-                  : null;
-              if (safeQrCode && existingDbId) {
-                qrOwnerMap.set(safeQrCode, existingDbId);
-              }
-
-              const baseFields = {
-                assetCode: asset.assetCode,
-                oldAssetCode: asset.oldAssetCode || null,
-                name: asset.name,
-                categoryId: mappedCatId,
-                departmentId: mappedDeptId,
-                location: asset.location,
-                locationDetail: asset.locationDetail,
-                assignedTo: asset.assignedTo,
-                yearInUse: asset.yearInUse,
-                originalPrice: asset.originalPrice,
-                currentValue: asset.currentValue,
-                depreciationRate: asset.depreciationRate,
-                manufacturer: asset.manufacturer,
-                countryOfOrigin: asset.countryOfOrigin,
-                specifications: asset.specifications,
-                status: asset.status,
-                managingUnit: asset.managingUnit,
-                floor: cleanFloor,
-                buildingAsset: asset.buildingAsset,
-                bookQuantity: asset.bookQuantity,
-                actualQuantity: asset.actualQuantity,
-                quantityDifference: asset.quantityDifference,
-                source: asset.source,
-                fundingSource: asset.fundingSource,
-                decisionNumber: asset.decisionNumber,
-                note: asset.note,
-                ...(asset.assetGroup !== undefined ? { assetGroup: asset.assetGroup } : {}),
-                ...(safeQrCode ? { qrCode: safeQrCode } : {}),
-              };
-
-              if (existingDbId) {
-                await prisma.asset.update({
-                  where: { id: existingDbId },
-                  data: baseFields,
-                });
-                assetIdMap.set(asset.id, existingDbId);
-              } else {
-                const canUseSeedId = typeof asset.id === 'number' && !dbIdSet.has(asset.id);
-                if (canUseSeedId) dbIdSet.add(asset.id);
-                const created = await prisma.asset.create({
-                  data: {
-                    ...(canUseSeedId ? { id: asset.id } : {}),
-                    ...baseFields,
-                  },
-                });
-                codeToDbId.set(created.assetCode, created.id);
-                dbIdSet.add(created.id);
-                if (created.qrCode) qrOwnerMap.set(created.qrCode, created.id);
-                assetIdMap.set(asset.id, created.id);
-              }
-            })
+            batch.map((item) =>
+              prisma.asset.update({ where: { id: item.id }, data: item.data }).catch(() => {})
+            )
           );
+        }
+
+        // Bulk-insert missing assets rapidly via createMany (avoids connection pool timeouts)
+        for (let i = 0; i < toCreate.length; i += 500) {
+          const batch = toCreate.slice(i, i + 500);
+          try {
+            await prisma.asset.createMany({ data: batch, skipDuplicates: true });
+          } catch (batchErr) {
+            console.warn(`[Database] Bulk chunk ${i} fallback to single inserts:`, batchErr);
+            for (const row of batch) {
+              await prisma.asset.create({ data: row }).catch(async () => {
+                const { id: _ignoredId, qrCode: _ignoredQr, ...fallbackRow } = row;
+                await prisma.asset.create({ data: fallbackRow }).catch(() => {});
+              });
+            }
+          }
+        }
+
+        // Rebuild accurate seedAssetId -> live DB assetId map by assetCode
+        const refreshed = await prisma.asset.findMany({ select: { id: true, assetCode: true } });
+        const refreshedCodeMap = new Map(refreshed.map((a) => [a.assetCode, a.id]));
+        for (const asset of dedupedAssets) {
+          const dbId = refreshedCodeMap.get(asset.assetCode);
+          if (dbId) assetIdMap.set(asset.id, dbId);
         }
 
         if (isPg) {
           await fixPostgresSequences(prisma).catch(() => {});
         }
-        console.log(`[Database] Successfully auto-seeded ${dedupedAssets.length} canonical assets!`);
+        console.log(`[Database] Auto-seed complete: updated=${toUpdate.length}, createdBatch=${toCreate.length}, totalAssets=${refreshed.length}`);
       } catch (seedErr) {
         console.error('[Database] Error auto-seeding data:', seedErr);
       }
     }
 
-    // Ensure all DB floor values use canonical Vietnamese floor names ('Tầng Hầm', 'Tầng 1'..'Tầng 7', ...)
+    // Ensure all DB floor values use canonical names and backfill null floors when locationDetail states a floor
     try {
       const distinctFloors = await prisma.asset.groupBy({ by: ['floor'] });
       for (const row of distinctFloors) {
@@ -545,6 +568,20 @@ async function autoMigrateAndSeed() {
           await prisma.asset.updateMany({
             where: { floor: row.floor },
             data: { floor: normalized },
+          });
+        }
+      }
+      const nullFloorRooms = await prisma.asset.findMany({
+        where: { floor: null, locationDetail: { not: null } },
+        distinct: ['locationDetail'],
+        select: { locationDetail: true },
+      });
+      for (const rm of nullFloorRooms) {
+        const inferred = inferFloorFromLocationDetail(rm.locationDetail);
+        if (inferred && rm.locationDetail) {
+          await prisma.asset.updateMany({
+            where: { floor: null, locationDetail: rm.locationDetail },
+            data: { floor: inferred },
           });
         }
       }

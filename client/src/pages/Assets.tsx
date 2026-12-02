@@ -104,6 +104,7 @@ export default function Assets() {
   const [searchInput, setSearchInput] = useState(searchParams.get('search') || '');
   const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get('search') || '');
   const [selectedFloor, setSelectedFloor] = useState(searchParams.get('floor') || 'Tất cả tầng');
+  const [selectedRoom, setSelectedRoom] = useState(searchParams.get('locationDetail') || '');
   const [sortBy, setSortBy] = useState<string>(searchParams.get('sortBy') || 'assetCode');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(
     (searchParams.get('sortOrder') as 'asc' | 'desc') || 'asc'
@@ -115,7 +116,7 @@ export default function Assets() {
   const [groupBy, setGroupBy] = useState<string>(searchParams.get('groupBy') || '');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [showSmartHints, setShowSmartHints] = useState<boolean>(false);
-  const [quickFacetMode, setQuickFacetMode] = useState<'floor' | 'function' | 'status'>('floor');
+  const [quickFacetMode, setQuickFacetMode] = useState<'floor' | 'room' | 'function' | 'status'>('floor');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(15);
@@ -158,12 +159,14 @@ export default function Assets() {
     const urlCategory = searchParams.get('categoryId');
     const urlAssetGroup = searchParams.get('assetGroup');
     const urlFloor = searchParams.get('floor');
+    const urlRoom = searchParams.get('locationDetail');
     if (urlSearch !== null) {
       setSearchInput(urlSearch);
       setDebouncedSearch(urlSearch);
     }
     if (urlStatus !== null) setSelectedStatus(urlStatus);
     if (urlFloor !== null) setSelectedFloor(urlFloor);
+    if (urlRoom !== null) setSelectedRoom(urlRoom);
     setSelectedAssetGroup(urlAssetGroup ?? '');
     if (!isDeptUser && urlDept !== null) {
       setSelectedDept(urlDept);
@@ -235,6 +238,7 @@ export default function Assets() {
     }
 
     if (selectedFloor && selectedFloor !== 'Tất cả tầng') params.append('floor', selectedFloor);
+    if (selectedRoom) params.append('locationDetail', selectedRoom);
     if (selectedDept) params.append('departmentId', selectedDept);
     if (selectedCategory) params.append('categoryId', selectedCategory);
     if (selectedAssetGroup && activeTab !== 'DUOC' && activeTab !== 'CNTT') {
@@ -247,6 +251,7 @@ export default function Assets() {
     debouncedSearch,
     activeTab,
     selectedFloor,
+    selectedRoom,
     selectedDept,
     selectedCategory,
     selectedAssetGroup,
@@ -265,6 +270,7 @@ export default function Assets() {
     totalValuation?: number;
     facets?: {
       floors: Record<string, number>;
+      rooms?: { value: string; count: number }[];
       functions: Record<string, number>;
       statuses: Record<string, number>;
     };
@@ -293,8 +299,23 @@ export default function Assets() {
   const total = assetsResponse?.total || 0;
   const totalValuation = assetsResponse?.totalValuation || 0;
   const facets = assetsResponse?.facets;
+  const roomOptions = facets?.rooms || [];
   const groupedBuckets = assetsResponse?.groups || [];
   const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  // Clear selectedRoom only if freshly fetched facets for current floor/division contain zero items in it
+  useEffect(() => {
+    if (
+      !isPlaceholderData &&
+      !isFetching &&
+      selectedRoom &&
+      facets?.rooms &&
+      !facets.rooms.some((r) => r.value === selectedRoom)
+    ) {
+      setSelectedRoom('');
+      setPage(1);
+    }
+  }, [facets?.rooms, isFetching, isPlaceholderData, selectedRoom]);
 
   const visibleIds = useMemo(() => assets.map((a) => a.id), [assets]);
   const allVisibleSelected =
@@ -380,6 +401,8 @@ export default function Assets() {
       setActiveTab(gKey);
     } else if (gMode === 'department' && gKey !== 'NONE') {
       setSelectedDept(gKey);
+    } else if (gMode === 'locationDetail') {
+      setSelectedRoom(gKey);
     } else if (gMode === 'location') {
       setSelectedLocation(gKey);
     }
@@ -498,6 +521,7 @@ export default function Assets() {
     setSearchInput('');
     setDebouncedSearch('');
     setSelectedFloor('Tất cả tầng');
+    setSelectedRoom('');
     setSelectedCategory('');
     setSelectedAssetGroup('');
     if (!isDeptUser) setSelectedDept('');
@@ -534,6 +558,7 @@ export default function Assets() {
     selectedDept && !isDeptUser ? selectedDept : '',
     selectedCategory,
     selectedFloor !== 'Tất cả tầng' ? selectedFloor : '',
+    selectedRoom,
     selectedLocation,
   ].filter(Boolean).length;
 
@@ -660,6 +685,7 @@ export default function Assets() {
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
+                  setSelectedRoom('');
                   if (selectedAssetGroup) {
                     const meta = TCHC_GROUP_META[selectedAssetGroup];
                     const keepGroup =
@@ -859,6 +885,7 @@ export default function Assets() {
                 value={selectedDept}
                 onChange={(e) => {
                   setSelectedDept(e.target.value);
+                  setSelectedRoom('');
                   setPage(1);
                 }}
                 aria-label="Lọc theo Khoa / Phòng"
@@ -899,6 +926,27 @@ export default function Assets() {
                   </option>
                 );
               })}
+            </select>
+
+            <select
+              value={selectedRoom}
+              onChange={(e) => {
+                setSelectedRoom(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Lọc theo Phòng làm việc"
+              className={`px-2.5 py-2 rounded-xl border text-xs font-medium outline-none transition cursor-pointer max-w-[210px] ${
+                selectedRoom
+                  ? 'border-blue-600 bg-blue-50/70 text-blue-800 font-semibold'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <option value="">Phòng làm việc ({roomOptions.length})</option>
+              {roomOptions.map((rm) => (
+                <option key={rm.value} value={rm.value}>
+                  {rm.value === 'NONE' ? 'Chưa gắn phòng' : rm.value} ({rm.count.toLocaleString('vi-VN')})
+                </option>
+              ))}
             </select>
 
             {visibleTchcGroups.length > 0 && (
@@ -991,6 +1039,17 @@ export default function Assets() {
               >
                 Tầng
               </button>
+              <button
+                type="button"
+                onClick={() => setQuickFacetMode('room')}
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                  quickFacetMode === 'room'
+                    ? 'bg-white text-blue-700 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Phòng LV
+              </button>
               {visibleTchcGroups.length > 0 && (
                 <button
                   type="button"
@@ -1052,6 +1111,50 @@ export default function Assets() {
                   </button>
                 );
               })}
+
+            {quickFacetMode === 'room' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRoom('');
+                    setPage(1);
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    !selectedRoom
+                      ? 'bg-blue-700 text-white border-blue-700 font-semibold'
+                      : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
+                  }`}
+                >
+                  Tất cả phòng
+                </button>
+                {roomOptions.slice(0, 15).map((rm) => {
+                  const active = selectedRoom === rm.value;
+                  const label = rm.value === 'NONE' ? 'Chưa gắn phòng' : rm.value;
+                  return (
+                    <button
+                      key={rm.value}
+                      type="button"
+                      title={label}
+                      onClick={() => {
+                        setSelectedRoom(active ? '' : rm.value);
+                        setPage(1);
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-xs font-medium border transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0 max-w-[220px] ${
+                        active
+                          ? 'bg-blue-700 text-white border-blue-700 font-semibold'
+                          : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="truncate">{label}</span>
+                      <span className={`text-[10px] tabular-nums shrink-0 ${active ? 'text-blue-100' : 'text-slate-400'}`}>
+                        ({rm.count.toLocaleString('vi-VN')})
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
 
             {quickFacetMode === 'function' &&
               visibleTchcGroups.map((grp) => {
@@ -1128,6 +1231,18 @@ export default function Assets() {
                   <button
                     type="button"
                     onClick={() => setSelectedFloor('Tất cả tầng')}
+                    className="hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {selectedRoom && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
+                  <span>Phòng: {selectedRoom === 'NONE' ? 'Chưa gắn phòng' : selectedRoom}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRoom('')}
                     className="hover:text-rose-600 cursor-pointer"
                   >
                     <X className="w-3 h-3" />

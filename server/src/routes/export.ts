@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { requireAuth } from '../middleware/auth';
 import ExcelJS from 'exceljs';
 import { buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
+import { buildFloorPrismaCondition, buildRoomPrismaCondition } from '../utils/floorUtils';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -30,6 +31,7 @@ router.get('/assets', requireAuth, async (req: any, res) => {
       status,
       buildingAsset,
       floor,
+      locationDetail,
       assetGroup,
       search,
       categoryId,
@@ -55,13 +57,10 @@ router.get('/assets', requireAuth, async (req: any, res) => {
     if (buildingAsset !== undefined && buildingAsset !== '') {
       andFilters.push({ buildingAsset: parseInt(buildingAsset as string) || 0 });
     }
-    if (floor && floor !== 'Tất cả tầng') {
-      if (floor === 'NONE' || floor === 'Chưa gắn tầng') {
-        andFilters.push({ OR: [{ floor: null }, { floor: '' }] });
-      } else {
-        andFilters.push({ floor });
-      }
-    }
+    const floorCond = buildFloorPrismaCondition(floor);
+    if (floorCond) andFilters.push(floorCond);
+    const roomCond = buildRoomPrismaCondition(locationDetail);
+    if (roomCond) andFilters.push(roomCond);
     if (assetGroup && typeof assetGroup === 'string' && assetGroup.trim()) {
       const gParts = assetGroup.split(',').map((s) => s.trim()).filter(Boolean);
       andFilters.push({ assetGroup: gParts.length > 1 ? { in: gParts } : gParts[0] });
@@ -255,7 +254,7 @@ function toColLetter(colIdx: number): string {
 router.get('/c53-hd', requireAuth, async (req: any, res) => {
   try {
     const { 
-      departmentId, managingUnit, buildingAsset, floor, assetGroup, search, inventoryDate, signaturesJson, visibleColumns,
+      departmentId, managingUnit, buildingAsset, floor, locationDetail, assetGroup, search, inventoryDate, signaturesJson, visibleColumns,
       sortBy = 'assetCode', sortOrder = 'asc', sortBy2 = '', sortOrder2 = 'asc'
     } = req.query;
     const andFilters: any[] = [];
@@ -270,13 +269,10 @@ router.get('/c53-hd', requireAuth, async (req: any, res) => {
     if (buildingAsset !== undefined && buildingAsset !== '') {
       andFilters.push({ buildingAsset: parseInt(buildingAsset as string) });
     }
-    if (floor && floor !== 'Tất cả tầng') {
-      if (floor === 'NONE' || floor === 'Chưa gắn tầng') {
-        andFilters.push({ OR: [{ floor: null }, { floor: '' }] });
-      } else {
-        andFilters.push({ floor });
-      }
-    }
+    const floorCond = buildFloorPrismaCondition(floor);
+    if (floorCond) andFilters.push(floorCond);
+    const roomCond = buildRoomPrismaCondition(locationDetail);
+    if (roomCond) andFilters.push(roomCond);
     if (assetGroup && typeof assetGroup === 'string' && assetGroup.trim()) {
       const parts = assetGroup.split(',').map((s) => s.trim()).filter(Boolean);
       andFilters.push({ assetGroup: parts.length > 1 ? { in: parts } : parts[0] });
