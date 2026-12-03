@@ -1,4 +1,5 @@
 import { Asset, TCHC_GROUP_META } from '../types';
+import { formatHardwareSpecsSummary } from './hardwareSpecs';
 
 const viCollator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
 
@@ -182,6 +183,7 @@ export function matchesSmartSearchClient(asset: any, rawQuery: string): boolean 
       asset.locationDetail,
       asset.floor,
       asset.specifications,
+      formatHardwareSpecsSummary(asset.hardwareSpecs),
       asset.manufacturer,
       asset.countryOfOrigin,
       asset.customNote ?? asset.note,

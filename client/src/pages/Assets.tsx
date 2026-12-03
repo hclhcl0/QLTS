@@ -50,6 +50,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import AssetQuickDrawer from '../components/AssetQuickDrawer';
 import DataTableShell, { useTablePrefs } from '../components/ui/DataTableShell';
 import RowActionMenu from '../components/ui/RowActionMenu';
+import { combineAssetSpecsText } from '../utils/hardwareSpecs';
 
 const FLOORS = [
   'Tất cả tầng',
@@ -1587,9 +1588,9 @@ export default function Assets() {
                                 >
                                   {item.name}
                                 </button>
-                                {item.specifications && (
+                                {combineAssetSpecsText(item.specifications, item.hardwareSpecs) && (
                                   <div className="text-[11px] text-slate-400 truncate max-w-md">
-                                    {item.specifications}
+                                    {combineAssetSpecsText(item.specifications, item.hardwareSpecs)}
                                   </div>
                                 )}
                               </td>
@@ -1827,7 +1828,7 @@ export default function Assets() {
                 const isSelected = selectedIds.includes(asset.id);
                 const unitInfo = asset.managingUnit ? UNIT_BADGE[asset.managingUnit] : null;
                 const techLine =
-                  asset.specifications ||
+                  combineAssetSpecsText(asset.specifications, asset.hardwareSpecs) ||
                   [asset.manufacturer, asset.countryOfOrigin].filter(Boolean).join(' · ');
 
                 return (

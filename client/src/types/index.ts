@@ -58,6 +58,7 @@ export interface Asset {
   manufacturer?: string;
   countryOfOrigin?: string;
   specifications?: string;
+  hardwareSpecs?: string | null;
   status: AssetStatus;
   bookQuantity: number;
   actualQuantity: number;

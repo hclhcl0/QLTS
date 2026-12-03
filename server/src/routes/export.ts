@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth';
 import ExcelJS from 'exceljs';
 import { buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
 import { buildFloorPrismaCondition, buildRoomPrismaCondition } from '../utils/floorUtils';
+import { combineAssetSpecsText } from '../utils/hardwareSpecs';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -181,7 +182,7 @@ router.get('/assets', requireAuth, async (req: any, res) => {
         idx + 1,
         a.assetCode,
         a.name,
-        a.specifications || '',
+        combineAssetSpecsText(a.specifications, a.hardwareSpecs),
         unitText,
         a.department?.name || 'CDC Đà Nẵng',
         `${a.floor || a.locationDetail || ''} (${a.location || 'Cơ sở 1'})`,
@@ -363,7 +364,10 @@ router.get('/c53-hd', requireAuth, async (req: any, res) => {
         header: 'TÀI SẢN',
         width: 36,
         align: 'left',
-        getValue: (a) => a.name + (a.specifications ? `\n- ${a.specifications}` : '')
+        getValue: (a) => {
+          const combinedSpecs = combineAssetSpecsText(a.specifications, a.hardwareSpecs);
+          return a.name + (combinedSpecs ? `\n- ${combinedSpecs}` : '');
+        }
       },
       oldAssetCode: {
         key: 'oldAssetCode',
@@ -649,7 +653,7 @@ router.get('/c53-hd', requireAuth, async (req: any, res) => {
 
       const rowValues = columns.map(c => c.getValue(a, idx));
       const row = sheet.addRow(rowValues);
-      row.height = a.specifications ? 32 : 20;
+      row.height = combineAssetSpecsText(a.specifications, a.hardwareSpecs) ? 32 : 20;
 
       columns.forEach((c, colIdx) => {
         const cell = row.getCell(colIdx + 1);

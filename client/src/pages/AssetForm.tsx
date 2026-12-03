@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle, Cpu, ChevronDown, ChevronUp } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, apiPut } from '../lib/api';
 import { AssetCategory, Department, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GROUP_META } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../components/ui/Toast';
+import {
+  ComputerHardwareSpecs,
+  HARDWARE_SPEC_FIELDS,
+  formatHardwareSpecsSummary,
+  hasHardwareSpecs,
+  isComputerAssetLike,
+  parseHardwareSpecs,
+  serializeHardwareSpecs,
+} from '../utils/hardwareSpecs';
 
 const FALLBACK_CATEGORIES: AssetCategory[] = [
   { id: 1, code: 'DUOC', name: 'Trang thiết bị Y tế (Khoa Dược quản lý)', description: 'Máy xét nghiệm, siêu âm, chẩn đoán, vắc xin...' },
@@ -63,6 +72,8 @@ export default function AssetForm() {
     status: 'DANG_SU_DUNG',
     note: ''
   });
+  const [hwSpecs, setHwSpecs] = useState<ComputerHardwareSpecs>({});
+  const [manualHardwareToggle, setManualHardwareToggle] = useState<boolean | null>(null);
 
   // Filter categories strictly according to user role
   const allowedCategories = categories.filter(c => {
@@ -124,6 +135,11 @@ export default function AssetForm() {
               status: assetData.status || 'DANG_SU_DUNG',
               note: assetData.note || ''
             });
+            const parsedHw = parseHardwareSpecs(assetData.hardwareSpecs);
+            setHwSpecs(parsedHw);
+            if (Object.keys(parsedHw).length > 0) {
+              setManualHardwareToggle(true);
+            }
           } else {
             if (isMounted) setFetchError('Không tìm thấy dữ liệu thiết bị.');
           }
@@ -205,6 +221,7 @@ export default function AssetForm() {
     try {
       const payload = {
         ...formData,
+        hardwareSpecs: serializeHardwareSpecs(hwSpecs),
         assetGroup: formData.managingUnit === 'TCHC' && formData.assetGroup ? formData.assetGroup : null,
         floor: formData.floor || null,
         categoryId: parseInt(formData.categoryId),
@@ -595,11 +612,97 @@ export default function AssetForm() {
                 />
               </div>
 
+              <div className="md:col-span-2 space-y-3">
+                {(() => {
+                  const autoComputer = isComputerAssetLike(formData.managingUnit, formData.name) || hasHardwareSpecs(hwSpecs);
+                  const isHardwareOpen = manualHardwareToggle !== null ? manualHardwareToggle : autoComputer;
+                  const hwSummaryPreview = formatHardwareSpecsSummary(hwSpecs);
+
+                  return (
+                    <div className={`rounded-2xl border transition-colors ${isHardwareOpen ? 'border-cyan-200 bg-cyan-50/40 p-4 space-y-3' : 'border-slate-200 bg-slate-50/60 px-4 py-2.5'}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Cpu className="w-4 h-4 text-cyan-700" />
+                          <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                            Cấu hình phần cứng máy tính (CPU, Mainboard, RAM, Ổ cứng...)
+                          </span>
+                          {hasHardwareSpecs(hwSpecs) && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 text-[10px] font-semibold">
+                              Đã nhập {Object.keys(parseHardwareSpecs(hwSpecs)).length} mục
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {isHardwareOpen && hwSummaryPreview && (
+                            <button
+                              type="button"
+                              onClick={() => setFormData((prev) => ({ ...prev, specifications: hwSummaryPreview }))}
+                              className="px-2.5 py-1 rounded-md border border-cyan-300 bg-white text-cyan-700 hover:bg-cyan-50 text-[11px] font-medium cursor-pointer"
+                            >
+                              Chép tóm tắt xuống mô tả
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setManualHardwareToggle(!isHardwareOpen)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-medium cursor-pointer"
+                          >
+                            {isHardwareOpen ? (
+                              <>
+                                <span>Thu gọn</span>
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              </>
+                            ) : (
+                              <>
+                                <span>Nhập thông số PC</span>
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isHardwareOpen && (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                            {HARDWARE_SPEC_FIELDS.map((field) => (
+                              <div key={field.key}>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  {field.label}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder={field.placeholder}
+                                  value={hwSpecs[field.key] || ''}
+                                  onChange={(e) =>
+                                    setHwSpecs((prev) => ({
+                                      ...prev,
+                                      [field.key]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full border border-slate-300 rounded-xl bg-white px-3 py-1.5 text-xs focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          {hwSummaryPreview && (
+                            <div className="text-[11px] text-slate-600 bg-white/80 border border-cyan-100 rounded-xl px-3 py-1.5">
+                              <span className="font-semibold text-cyan-800">Tóm tắt tự động: </span>
+                              {hwSummaryPreview}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
               <div className="md:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Cấu hình chi tiết / Thông số máy</label>
                 <textarea 
                   rows={3} 
-                  placeholder="Mô tả cấu hình máy tính (CPU, RAM, SSD) hoặc thông số máy xét nghiệm, công suất điều hòa..."
+                  placeholder="Mô tả cấu hình tổng quát (VD: Màn hình + Khối CPU) hoặc thông số máy xét nghiệm, công suất điều hòa..."
                   value={formData.specifications}
                   onChange={e => setFormData({ ...formData, specifications: e.target.value })}
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500"

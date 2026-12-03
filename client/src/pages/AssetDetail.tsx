@@ -4,6 +4,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { apiGet } from '../lib/api';
 import { TCHC_GROUP_META } from '../types';
 import StatusBadge from '../components/ui/StatusBadge';
+import HardwareSpecsGrid from '../components/HardwareSpecsGrid';
+import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
 
 export default function AssetDetail() {
   const params = useParams();
@@ -275,8 +277,20 @@ export default function AssetDetail() {
                     </div>
                     <div className="col-span-2">
                       <div className="text-xs text-slate-500">Cấu hình / Thông số kỹ thuật / Ghi chú</div>
-                      <div className="mt-1 p-3 bg-slate-50 rounded-xl text-slate-700 text-xs leading-relaxed">
-                        {asset.specifications || asset.note || 'Không có ghi chú thêm'}
+                      <div className="mt-1 p-3 bg-slate-50 rounded-xl text-slate-700 text-xs leading-relaxed space-y-2.5">
+                        <HardwareSpecsGrid hardwareSpecs={asset.hardwareSpecs} />
+                        {(() => {
+                          const hwSummary = formatHardwareSpecsSummary(asset.hardwareSpecs);
+                          const specText =
+                            asset.specifications && asset.specifications.trim() !== hwSummary
+                              ? asset.specifications
+                              : '';
+                          const fallbackText =
+                            specText ||
+                            asset.note ||
+                            (!hasHardwareSpecs(asset.hardwareSpecs) ? 'Không có ghi chú thêm' : '');
+                          return fallbackText ? <div>{fallbackText}</div> : null;
+                        })()}
                       </div>
                     </div>
                   </div>

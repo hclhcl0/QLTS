@@ -4,6 +4,8 @@ import { apiGet, apiPut } from '../lib/api';
 import { Asset, MANAGING_UNIT_LABELS, STATUS_LABELS, TCHC_GROUP_META } from '../types';
 import { useToast } from './ui/Toast';
 import StatusBadge from './ui/StatusBadge';
+import HardwareSpecsGrid from './HardwareSpecsGrid';
+import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
 import {
   X,
   ExternalLink,
@@ -206,13 +208,14 @@ export default function AssetQuickDrawer({
               )}
 
               {/* Technical Configuration / Specs */}
-              {(asset.specifications || asset.manufacturer || asset.countryOfOrigin || asset.decisionNumber) && (
-                <div className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+              {(hasHardwareSpecs(asset.hardwareSpecs) || asset.specifications || asset.manufacturer || asset.countryOfOrigin || asset.decisionNumber) && (
+                <div className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-slate-700">
                     <Cpu className="w-4 h-4 text-blue-600" />
                     <span>Thông số & Cấu hình thiết bị</span>
                   </div>
-                  {asset.specifications && (
+                  <HardwareSpecsGrid hardwareSpecs={asset.hardwareSpecs} />
+                  {asset.specifications && asset.specifications.trim() !== formatHardwareSpecsSummary(asset.hardwareSpecs) && (
                     <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
                       {asset.specifications}
                     </p>

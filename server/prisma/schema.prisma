@@ -61,6 +61,7 @@ model Asset {
   manufacturer      String?   // Hãng sản xuất
   countryOfOrigin   String?   // Nước sản xuất
   specifications    String?   // Cấu hình / thông số kỹ thuật
+  hardwareSpecs     String?   // JSON cấu hình chi tiết máy tính (CPU, Mainboard, RAM, Ổ cứng...)
   status            String    @default("DANG_SU_DUNG") // DANG_SU_DUNG, HONG, KHONG_SU_DUNG, CHO_THANH_LY, DA_THANH_LY, BAO_TRI, CHO_PHAN_BO
   managingUnit      String?   @default("TCHC") // TCHC, DUOC, CNTT
   floor             String?   // Tầng Hầm, Tầng 1 .. Tầng 7, Tầng Mái, Khối phụ trợ (KLCTN)

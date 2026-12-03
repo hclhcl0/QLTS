@@ -10,6 +10,7 @@ import {
   inferFloorFromLocationDetail,
   normalizeFloorLabel,
 } from '../utils/floorUtils';
+import { combineAssetSpecsText, serializeHardwareSpecs } from '../utils/hardwareSpecs';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -242,6 +243,7 @@ export function buildSmartAssetSearch(rawSearch: string): any[] {
       { locationDetail: { contains: tok, mode: 'insensitive' } },
       { floor: { contains: tok, mode: 'insensitive' } },
       { specifications: { contains: tok, mode: 'insensitive' } },
+      { hardwareSpecs: { contains: tok, mode: 'insensitive' } },
       { manufacturer: { contains: tok, mode: 'insensitive' } },
       { countryOfOrigin: { contains: tok, mode: 'insensitive' } },
       { note: { contains: tok, mode: 'insensitive' } },
@@ -745,7 +747,7 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
     const {
       assetCode, oldAssetCode, name, categoryId, departmentId, location, locationDetail,
       assignedTo, yearInUse, originalPrice, currentValue, depreciationRate,
-      manufacturer, countryOfOrigin, specifications, status, managingUnit,
+      manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
       source, fundingSource, decisionNumber, note
     } = req.body;
@@ -774,6 +776,7 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       manufacturer: manufacturer || null,
       countryOfOrigin: countryOfOrigin || null,
       specifications: specifications || null,
+      hardwareSpecs: serializeHardwareSpecs(hardwareSpecs),
       status: status || 'DANG_SU_DUNG',
       floor: normalizeFloorLabel(floor) ?? inferFloorFromLocationDetail(locationDetail),
       buildingAsset: parseInt(buildingAsset) || 0,
@@ -821,7 +824,7 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     const {
       assetCode, oldAssetCode, name, categoryId, departmentId, location, locationDetail,
       assignedTo, yearInUse, originalPrice, currentValue, depreciationRate,
-      manufacturer, countryOfOrigin, specifications, status, managingUnit,
+      manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
       source, fundingSource, decisionNumber, note
     } = req.body;
@@ -842,6 +845,7 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     if (manufacturer !== undefined) data.manufacturer = manufacturer;
     if (countryOfOrigin !== undefined) data.countryOfOrigin = countryOfOrigin;
     if (specifications !== undefined) data.specifications = specifications;
+    if (hardwareSpecs !== undefined) data.hardwareSpecs = serializeHardwareSpecs(hardwareSpecs);
     if (status !== undefined) data.status = status;
     if (floor !== undefined) data.floor = normalizeFloorLabel(floor);
     if (buildingAsset !== undefined) data.buildingAsset = parseInt(buildingAsset) || 0;
@@ -937,7 +941,7 @@ function buildOfflineQrText(asset: any, fields?: string[]): string {
   if (has('assignedTo') && asset.assignedTo) lines.push(`Nguoi SD: ${asset.assignedTo}`);
   if (has('year') && asset.yearInUse) lines.push(`Nam SD: ${asset.yearInUse}`);
   if (has('specs')) {
-    const sp = asset.specifications || asset.manufacturer;
+    const sp = combineAssetSpecsText(asset.specifications, asset.hardwareSpecs) || asset.manufacturer;
     if (sp) lines.push(`Thong so: ${String(sp).slice(0, 60)}`);
   }
   if (has('price') && asset.originalPrice && Number(asset.originalPrice) > 0) {
@@ -978,6 +982,7 @@ router.post('/qr-batch', requireAuth, async (req: any, res) => {
         yearInUse: true,
         originalPrice: true,
         specifications: true,
+        hardwareSpecs: true,
         manufacturer: true,
         department: { select: { name: true } },
       },

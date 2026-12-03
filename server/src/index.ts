@@ -746,6 +746,7 @@ async function autoMigrateAndSeed() {
 
     const tablesToPatch = [
       { table: 'Asset', column: 'oldAssetCode', type: 'TEXT' },
+      { table: 'Asset', column: 'hardwareSpecs', type: 'TEXT' },
       { table: 'Asset', column: 'assetGroup', type: 'TEXT' },
       { table: 'Asset', column: 'fundingSource', type: 'TEXT' },
       { table: 'Asset', column: 'decisionNumber', type: 'TEXT' },
