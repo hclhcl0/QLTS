@@ -5,7 +5,16 @@ import { Asset, MANAGING_UNIT_LABELS, STATUS_LABELS, TCHC_GROUP_META } from '../
 import { useToast } from './ui/Toast';
 import StatusBadge from './ui/StatusBadge';
 import HardwareSpecsGrid from './HardwareSpecsGrid';
+import StockVoucherFieldsGrid from './StockVoucherFieldsGrid';
+import StockVoucherDisplayGrid from './StockVoucherDisplayGrid';
 import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
+import {
+  EMPTY_STOCK_VOUCHER,
+  StockVoucherFormValues,
+  extractStockVoucherValues,
+  hasStockVoucherInfo,
+  serializeStockVoucherPayload,
+} from '../utils/stockVoucher';
 import {
   X,
   ExternalLink,
@@ -20,6 +29,8 @@ import {
   QrCode,
   Layers,
   Loader2,
+  ClipboardCheck,
+  Save,
 } from 'lucide-react';
 
 interface AssetQuickDrawerProps {
@@ -43,6 +54,9 @@ export default function AssetQuickDrawer({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [editingVouchers, setEditingVouchers] = useState(false);
+  const [savingVouchers, setSavingVouchers] = useState(false);
+  const [voucherDraft, setVoucherDraft] = useState<StockVoucherFormValues>({ ...EMPTY_STOCK_VOUCHER });
 
   useEffect(() => {
     if (!assetId) return;
@@ -64,6 +78,36 @@ export default function AssetQuickDrawer({
     queryFn: () => apiGet(`/assets/${assetId}/qr`),
     enabled: !!assetId,
   });
+
+  useEffect(() => {
+    setEditingVouchers(false);
+    setVoucherDraft(extractStockVoucherValues(asset));
+  }, [
+    asset?.id,
+    asset?.receiptVoucherCode,
+    asset?.receiptDate,
+    asset?.supplierName,
+    asset?.issueVoucherCode,
+    asset?.issueDate,
+    asset?.warehouseKeeper,
+    asset?.receiverName,
+  ]);
+
+  const handleSaveVouchers = async () => {
+    if (!asset || !canManage) return;
+    setSavingVouchers(true);
+    try {
+      await apiPut(`/assets/${asset.id}`, serializeStockVoucherPayload(voucherDraft));
+      toast.success('Đã lưu thông tin phiếu nhập/xuất kho!');
+      setEditingVouchers(false);
+      queryClient.invalidateQueries({ queryKey: ['asset', asset.id] });
+      queryClient.invalidateQueries({ queryKey: ['assets'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Không thể lưu phiếu nhập/xuất kho');
+    } finally {
+      setSavingVouchers(false);
+    }
+  };
 
   const handleQuickStatusChange = async (nextStatus: string) => {
     if (!asset || !canManage || nextStatus === asset.status) return;
@@ -242,6 +286,64 @@ export default function AssetQuickDrawer({
                   </div>
                 </div>
               )}
+
+              {/* Stock Receipt & Issue Vouchers */}
+              <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-slate-800">
+                    <ClipboardCheck className="w-4 h-4 text-emerald-700" />
+                    <span>Phiếu nhập kho &amp; Phiếu xuất kho</span>
+                  </div>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingVouchers) {
+                          setVoucherDraft(extractStockVoucherValues(asset));
+                          setEditingVouchers(false);
+                        } else {
+                          setVoucherDraft(extractStockVoucherValues(asset));
+                          setEditingVouchers(true);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-[11px] font-medium cursor-pointer transition"
+                    >
+                      {editingVouchers
+                        ? 'Hủy'
+                        : hasStockVoucherInfo(asset)
+                        ? 'Sửa phiếu'
+                        : 'Ghi bổ sung'}
+                    </button>
+                  )}
+                </div>
+
+                {editingVouchers ? (
+                  <div className="space-y-2.5">
+                    <StockVoucherFieldsGrid
+                      values={voucherDraft}
+                      onChange={setVoucherDraft}
+                      compact
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingVouchers}
+                        onClick={handleSaveVouchers}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium cursor-pointer disabled:opacity-60 transition"
+                      >
+                        {savingVouchers ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Save className="w-3.5 h-3.5" />
+                        )}
+                        <span>{savingVouchers ? 'Đang lưu...' : 'Lưu phiếu kho'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <StockVoucherDisplayGrid asset={asset} />
+                )}
+              </div>
 
               {/* Ownership & Location */}
               <div className="rounded-2xl border border-slate-200/80 divide-y divide-slate-100">

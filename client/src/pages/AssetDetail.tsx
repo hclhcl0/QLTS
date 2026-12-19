@@ -5,7 +5,9 @@ import { apiGet } from '../lib/api';
 import { TCHC_GROUP_META } from '../types';
 import StatusBadge from '../components/ui/StatusBadge';
 import HardwareSpecsGrid from '../components/HardwareSpecsGrid';
+import StockVoucherDisplayGrid from '../components/StockVoucherDisplayGrid';
 import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
+import { hasStockVoucherInfo } from '../utils/stockVoucher';
 
 export default function AssetDetail() {
   const params = useParams();
@@ -293,6 +295,24 @@ export default function AssetDetail() {
                         })()}
                       </div>
                     </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                      Phiếu nhập kho &amp; Phiếu xuất kho
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/assets/${asset.id}/edit`)}
+                      className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-800 text-[11px] font-medium cursor-pointer transition"
+                    >
+                      {hasStockVoucherInfo(asset) ? 'Sửa phiếu kho' : 'Ghi bổ sung'}
+                    </button>
+                  </div>
+                  <div className="p-3 bg-emerald-50/35 border border-emerald-200/70 rounded-xl">
+                    <StockVoucherDisplayGrid asset={asset} />
                   </div>
                 </div>
               </div>

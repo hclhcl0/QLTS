@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
 import { buildFloorPrismaCondition, buildRoomPrismaCondition } from '../utils/floorUtils';
 import { combineAssetSpecsText } from '../utils/hardwareSpecs';
+import { formatStockVoucherSummary } from '../utils/stockVoucher';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -107,24 +108,24 @@ router.get('/assets', requireAuth, async (req: any, res) => {
     };
 
     // Header 1: Đơn vị
-    const r1 = sheet.addRow(['ĐƠN VỊ: TRUNG TÂM KIỂM SOÁT BỆNH TẬT TP ĐÀ NẴNG', '', '', '', '', '', '', '', '', '']);
+    const r1 = sheet.addRow(['ĐƠN VỊ: TRUNG TÂM KIỂM SOÁT BỆNH TẬT TP ĐÀ NẴNG', '', '', '', '', '', '', '', '', '', '']);
     r1.font = { name: 'Times New Roman', size: 11, bold: true };
 
-    const r2 = sheet.addRow(['MÃ ĐV SDNS: 1127644', '', '', '', '', '', '', '', '', '']);
+    const r2 = sheet.addRow(['MÃ ĐV SDNS: 1127644', '', '', '', '', '', '', '', '', '', '']);
     r2.font = { name: 'Times New Roman', size: 11, bold: true };
 
     sheet.addRow([]);
 
     // Header 2: Title
-    const titleRow = sheet.addRow(['DANH MỤC TRANG THIẾT BỊ & TÀI SẢN NĂM 2026', '', '', '', '', '', '', '', '', '']);
+    const titleRow = sheet.addRow(['DANH MỤC TRANG THIẾT BỊ & TÀI SẢN NĂM 2026', '', '', '', '', '', '', '', '', '', '']);
     titleRow.font = { name: 'Times New Roman', size: 15, bold: true, color: { argb: 'FF1E3A8A' } };
     titleRow.alignment = { horizontal: 'center' };
-    sheet.mergeCells(`A${titleRow.number}:J${titleRow.number}`);
+    sheet.mergeCells(`A${titleRow.number}:K${titleRow.number}`);
 
     const subTitleRow = sheet.addRow([`Tổng số: ${assets.length.toLocaleString('vi-VN')} tài sản | Thời điểm xuất: ${new Date().toLocaleDateString('vi-VN')}`]);
     subTitleRow.font = { name: 'Times New Roman', size: 11, italic: true };
     subTitleRow.alignment = { horizontal: 'center' };
-    sheet.mergeCells(`A${subTitleRow.number}:J${subTitleRow.number}`);
+    sheet.mergeCells(`A${subTitleRow.number}:K${subTitleRow.number}`);
 
     sheet.addRow([]);
 
@@ -139,7 +140,8 @@ router.get('/assets', requireAuth, async (req: any, res) => {
       'Vị trí / Tầng',
       'Năm SD',
       'Trạng thái',
-      'Nguyên giá (VNĐ)'
+      'Nguyên giá (VNĐ)',
+      'Chứng từ Nhập / Xuất kho'
     ]);
 
     hRow.height = 28;
@@ -160,7 +162,8 @@ router.get('/assets', requireAuth, async (req: any, res) => {
       { key: 'location', width: 20 },
       { key: 'yearInUse', width: 10 },
       { key: 'status', width: 16 },
-      { key: 'originalPrice', width: 18 }
+      { key: 'originalPrice', width: 18 },
+      { key: 'stockVoucher', width: 30 }
     ];
 
     let totalPrice = 0;
@@ -188,7 +191,8 @@ router.get('/assets', requireAuth, async (req: any, res) => {
         `${a.floor || a.locationDetail || ''} (${a.location || 'Cơ sở 1'})`,
         a.yearInUse || '',
         statusText,
-        price > 0 ? price : ''
+        price > 0 ? price : '',
+        formatStockVoucherSummary(a)
       ]);
 
       row.height = 22;
@@ -204,6 +208,7 @@ router.get('/assets', requireAuth, async (req: any, res) => {
       row.getCell(9).alignment = { horizontal: 'center', vertical: 'middle' };
       row.getCell(10).alignment = { horizontal: 'right', vertical: 'middle' };
       row.getCell(10).numFmt = '#,##0';
+      row.getCell(11).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
 
       row.eachCell({ includeEmpty: true }, cell => {
         cell.border = THIN_BORDER;
@@ -214,7 +219,8 @@ router.get('/assets', requireAuth, async (req: any, res) => {
     // Total Row
     const totalRow = sheet.addRow([
       'TỔNG CỘNG', '', '', '', '', '', '', '', '',
-      totalPrice > 0 ? totalPrice : ''
+      totalPrice > 0 ? totalPrice : '',
+      ''
     ]);
     totalRow.height = 24;
     sheet.mergeCells(`A${totalRow.number}:I${totalRow.number}`);

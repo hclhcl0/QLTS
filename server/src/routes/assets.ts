@@ -11,6 +11,7 @@ import {
   normalizeFloorLabel,
 } from '../utils/floorUtils';
 import { combineAssetSpecsText, serializeHardwareSpecs } from '../utils/hardwareSpecs';
+import { normalizeVoucherText, parseVoucherDate } from '../utils/stockVoucher';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -244,6 +245,11 @@ export function buildSmartAssetSearch(rawSearch: string): any[] {
       { floor: { contains: tok, mode: 'insensitive' } },
       { specifications: { contains: tok, mode: 'insensitive' } },
       { hardwareSpecs: { contains: tok, mode: 'insensitive' } },
+      { receiptVoucherCode: { contains: tok, mode: 'insensitive' } },
+      { supplierName: { contains: tok, mode: 'insensitive' } },
+      { issueVoucherCode: { contains: tok, mode: 'insensitive' } },
+      { warehouseKeeper: { contains: tok, mode: 'insensitive' } },
+      { receiverName: { contains: tok, mode: 'insensitive' } },
       { manufacturer: { contains: tok, mode: 'insensitive' } },
       { countryOfOrigin: { contains: tok, mode: 'insensitive' } },
       { note: { contains: tok, mode: 'insensitive' } },
@@ -749,7 +755,9 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       assignedTo, yearInUse, originalPrice, currentValue, depreciationRate,
       manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
-      source, fundingSource, decisionNumber, note
+      source, fundingSource, decisionNumber, note,
+      receiptVoucherCode, receiptDate, supplierName,
+      issueVoucherCode, issueDate, warehouseKeeper, receiverName
     } = req.body;
 
     let finalManagingUnit = managingUnit || 'TCHC';
@@ -787,6 +795,13 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       source: source || null,
       fundingSource: fundingSource || 'Nguồn ngân sách nhà nước cấp',
       decisionNumber: decisionNumber || null,
+      receiptVoucherCode: normalizeVoucherText(receiptVoucherCode),
+      receiptDate: parseVoucherDate(receiptDate),
+      supplierName: normalizeVoucherText(supplierName),
+      issueVoucherCode: normalizeVoucherText(issueVoucherCode),
+      issueDate: parseVoucherDate(issueDate),
+      warehouseKeeper: normalizeVoucherText(warehouseKeeper),
+      receiverName: normalizeVoucherText(receiverName),
       note: note || null,
       qrCode: uuidv4()
     };
@@ -826,7 +841,9 @@ router.put('/:id', requireAuth, async (req: any, res) => {
       assignedTo, yearInUse, originalPrice, currentValue, depreciationRate,
       manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
-      source, fundingSource, decisionNumber, note
+      source, fundingSource, decisionNumber, note,
+      receiptVoucherCode, receiptDate, supplierName,
+      issueVoucherCode, issueDate, warehouseKeeper, receiverName
     } = req.body;
 
     const data: any = {};
@@ -856,6 +873,13 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     if (source !== undefined) data.source = source;
     if (fundingSource !== undefined) data.fundingSource = fundingSource;
     if (decisionNumber !== undefined) data.decisionNumber = decisionNumber;
+    if (receiptVoucherCode !== undefined) data.receiptVoucherCode = normalizeVoucherText(receiptVoucherCode);
+    if (receiptDate !== undefined) data.receiptDate = parseVoucherDate(receiptDate);
+    if (supplierName !== undefined) data.supplierName = normalizeVoucherText(supplierName);
+    if (issueVoucherCode !== undefined) data.issueVoucherCode = normalizeVoucherText(issueVoucherCode);
+    if (issueDate !== undefined) data.issueDate = parseVoucherDate(issueDate);
+    if (warehouseKeeper !== undefined) data.warehouseKeeper = normalizeVoucherText(warehouseKeeper);
+    if (receiverName !== undefined) data.receiverName = normalizeVoucherText(receiverName);
     if (note !== undefined) data.note = note;
 
     if (req.user) {

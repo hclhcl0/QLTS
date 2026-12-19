@@ -66,6 +66,13 @@ export interface Asset {
   source?: string;
   fundingSource?: string;
   decisionNumber?: string;
+  receiptVoucherCode?: string | null;
+  receiptDate?: string | null;
+  supplierName?: string | null;
+  issueVoucherCode?: string | null;
+  issueDate?: string | null;
+  warehouseKeeper?: string | null;
+  receiverName?: string | null;
   note?: string;
   qrCode?: string;
   transfers?: AssetTransfer[];

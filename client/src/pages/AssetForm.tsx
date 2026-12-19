@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle, Cpu, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, Save, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle, Cpu, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, apiPut } from '../lib/api';
 import { AssetCategory, Department, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GROUP_META } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../components/ui/Toast';
+import StockVoucherFieldsGrid from '../components/StockVoucherFieldsGrid';
 import {
   ComputerHardwareSpecs,
   HARDWARE_SPEC_FIELDS,
@@ -15,6 +16,13 @@ import {
   parseHardwareSpecs,
   serializeHardwareSpecs,
 } from '../utils/hardwareSpecs';
+import {
+  EMPTY_STOCK_VOUCHER,
+  StockVoucherFormValues,
+  extractStockVoucherValues,
+  hasStockVoucherInfo,
+  serializeStockVoucherPayload,
+} from '../utils/stockVoucher';
 
 const FALLBACK_CATEGORIES: AssetCategory[] = [
   { id: 1, code: 'DUOC', name: 'Trang thiết bị Y tế (Khoa Dược quản lý)', description: 'Máy xét nghiệm, siêu âm, chẩn đoán, vắc xin...' },
@@ -74,6 +82,8 @@ export default function AssetForm() {
   });
   const [hwSpecs, setHwSpecs] = useState<ComputerHardwareSpecs>({});
   const [manualHardwareToggle, setManualHardwareToggle] = useState<boolean | null>(null);
+  const [voucherValues, setVoucherValues] = useState<StockVoucherFormValues>({ ...EMPTY_STOCK_VOUCHER });
+  const [showVoucherSection, setShowVoucherSection] = useState<boolean>(() => !isEdit);
 
   // Filter categories strictly according to user role
   const allowedCategories = categories.filter(c => {
@@ -139,6 +149,10 @@ export default function AssetForm() {
             setHwSpecs(parsedHw);
             if (Object.keys(parsedHw).length > 0) {
               setManualHardwareToggle(true);
+            }
+            setVoucherValues(extractStockVoucherValues(assetData));
+            if (hasStockVoucherInfo(assetData)) {
+              setShowVoucherSection(true);
             }
           } else {
             if (isMounted) setFetchError('Không tìm thấy dữ liệu thiết bị.');
@@ -222,6 +236,7 @@ export default function AssetForm() {
       const payload = {
         ...formData,
         hardwareSpecs: serializeHardwareSpecs(hwSpecs),
+        ...serializeStockVoucherPayload(voucherValues),
         assetGroup: formData.managingUnit === 'TCHC' && formData.assetGroup ? formData.assetGroup : null,
         floor: formData.floor || null,
         categoryId: parseInt(formData.categoryId),
@@ -696,6 +711,45 @@ export default function AssetForm() {
                     </div>
                   );
                 })()}
+              </div>
+
+              <div className="md:col-span-2">
+                <div className={`rounded-2xl border transition-colors ${showVoucherSection ? 'border-emerald-200 bg-emerald-50/35 p-4 space-y-3' : 'border-slate-200 bg-slate-50/60 px-4 py-2.5'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-emerald-700" />
+                      <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                        Phiếu nhập kho &amp; Phiếu xuất kho (Bổ sung cho tài sản mới)
+                      </span>
+                      {hasStockVoucherInfo(voucherValues) && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                          Đã ghi phiếu
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowVoucherSection((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-medium cursor-pointer"
+                    >
+                      {showVoucherSection ? (
+                        <>
+                          <span>Thu gọn</span>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </>
+                      ) : (
+                        <>
+                          <span>Ghi phiếu nhập / xuất kho</span>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {showVoucherSection && (
+                    <StockVoucherFieldsGrid values={voucherValues} onChange={setVoucherValues} />
+                  )}
+                </div>
               </div>
 
               <div className="md:col-span-2">

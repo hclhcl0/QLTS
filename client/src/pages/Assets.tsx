@@ -1890,6 +1890,26 @@ export default function Assets() {
                           {asset.category?.name || 'Thiết bị chung'}
                         </div>
                       )}
+                      {(asset.receiptVoucherCode || asset.issueVoucherCode) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {asset.receiptVoucherCode && (
+                            <span
+                              className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-mono font-medium"
+                              title={`Phiếu nhập kho: ${asset.receiptVoucherCode}`}
+                            >
+                              PNK: {asset.receiptVoucherCode}
+                            </span>
+                          )}
+                          {asset.issueVoucherCode && (
+                            <span
+                              className="px-1.5 py-0.2 rounded bg-cyan-50 text-cyan-700 border border-cyan-200/80 text-[10px] font-mono font-medium"
+                              title={`Phiếu xuất kho: ${asset.issueVoucherCode}`}
+                            >
+                              PXK: {asset.issueVoucherCode}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
 
                     <td className={`px-3 ${cellPy} align-top min-w-0`}>

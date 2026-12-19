@@ -73,6 +73,13 @@ model Asset {
   source            String?   // Nguồn gốc: Ngân sách, Viện trợ, Mua mới...
   fundingSource     String?   // Nguồn kinh phí (Ngân sách, Quỹ PTHĐSN, Viện trợ...)
   decisionNumber    String?   // Quyết định mua sắm / trang cấp / phê duyệt
+  receiptVoucherCode String?  // Số phiếu nhập kho (VD: PNK-2026-001)
+  receiptDate       DateTime? // Ngày nhập kho
+  supplierName      String?   // Nhà cung cấp / Đơn vị giao hàng khi nhập kho
+  issueVoucherCode  String?   // Số phiếu xuất kho (VD: PXK-2026-001)
+  issueDate         DateTime? // Ngày xuất kho / bàn giao sử dụng
+  warehouseKeeper   String?   // Thủ kho / Người lập phiếu
+  receiverName      String?   // Người nhận bàn giao khi xuất kho
   note              String?
   qrCode            String?   @unique
   transfers         AssetTransfer[]
