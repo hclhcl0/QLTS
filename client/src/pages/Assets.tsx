@@ -1705,7 +1705,7 @@ export default function Assets() {
                     )}
                   </button>
                 </th>
-                <th className={`w-[138px] px-3 ${headPy} whitespace-nowrap`}>
+                <th className={`w-[122px] px-3 ${headPy} overflow-hidden whitespace-nowrap`}>
                   <button
                     type="button"
                     onClick={(e) => handleSort('assetCode', e.shiftKey)}
@@ -1716,8 +1716,8 @@ export default function Assets() {
                     {renderSortIcon('assetCode')}
                   </button>
                 </th>
-                <th className={`px-3 ${headPy} whitespace-nowrap`}>
-                  <div className="flex items-center gap-2">
+                <th className={`px-3 ${headPy} overflow-hidden`}>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                     <button
                       type="button"
                       onClick={(e) => handleSort('name', e.shiftKey)}
@@ -1739,8 +1739,8 @@ export default function Assets() {
                     </button>
                   </div>
                 </th>
-                <th className={`w-[24%] px-3 ${headPy} whitespace-nowrap`}>
-                  <div className="flex items-center gap-1.5">
+                <th className={`w-[21%] px-3 ${headPy} overflow-hidden`}>
+                  <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
                     <button
                       type="button"
                       onClick={(e) => handleSort('managingUnit', e.shiftKey)}
@@ -1772,8 +1772,8 @@ export default function Assets() {
                     </button>
                   </div>
                 </th>
-                <th className={`w-[134px] px-3 ${headPy} text-right whitespace-nowrap`}>
-                  <div className="inline-flex items-center justify-end gap-1.5 ml-auto">
+                <th className={`w-[118px] px-3 ${headPy} text-right whitespace-nowrap`}>
+                  <div className="inline-flex items-center justify-end gap-1 ml-auto">
                     <button
                       type="button"
                       onClick={(e) => handleSort('originalPrice', e.shiftKey)}
@@ -1806,7 +1806,7 @@ export default function Assets() {
                     {renderSortIcon('status')}
                   </button>
                 </th>
-                <th className={`w-[92px] px-3 ${headPy} text-right whitespace-nowrap`}>Thao tác</th>
+                <th className={`w-[84px] px-3 ${headPy} text-right whitespace-nowrap`}>Thao tác</th>
               </tr>
             </thead>
 
@@ -1853,7 +1853,7 @@ export default function Assets() {
                       </button>
                     </td>
 
-                    <td className={`px-3 ${cellPy} align-top max-w-[138px]`}>
+                    <td className={`px-3 ${cellPy} align-top max-w-[122px] overflow-hidden`}>
                       <button
                         type="button"
                         onClick={() => setQuickViewAssetId(asset.id)}
@@ -1872,17 +1872,17 @@ export default function Assets() {
                       )}
                     </td>
 
-                    <td className={`px-3 ${cellPy} align-top min-w-0`}>
+                    <td className={`px-3 ${cellPy} align-top min-w-0 overflow-hidden`}>
                       <button
                         type="button"
                         onClick={() => setQuickViewAssetId(asset.id)}
                         title={asset.name}
-                        className="font-heading font-semibold text-[13px] text-slate-900 hover:text-blue-700 text-left leading-snug line-clamp-2 break-words cursor-pointer"
+                        className="max-w-full font-heading font-semibold text-[13px] text-slate-900 hover:text-blue-700 text-left leading-snug line-clamp-2 break-words [overflow-wrap:anywhere] cursor-pointer"
                       >
                         {asset.name}
                       </button>
                       {techLine ? (
-                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 leading-snug" title={techLine}>
+                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 leading-snug break-all" title={techLine}>
                           {techLine}
                         </div>
                       ) : (

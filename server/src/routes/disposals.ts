@@ -8,9 +8,9 @@ const prisma = new PrismaClient();
 // List all disposal campaigns / notices
 router.get('/campaigns', requireAuth, async (req, res) => {
   try {
-    const campaigns: any = await prisma.$queryRaw`
-      SELECT * FROM DisposalCampaign ORDER BY startDate DESC
-    `;
+    const campaigns = await prisma.disposalCampaign.findMany({
+      orderBy: { startDate: 'desc' }
+    });
     res.json(campaigns);
   } catch (error) {
     console.error('Error fetching disposal campaigns:', error);
@@ -22,11 +22,22 @@ router.get('/campaigns', requireAuth, async (req, res) => {
 router.post('/campaigns', requireAuth, requireAdmin, async (req: any, res) => {
   try {
     const { title, campaignCode, startDate, endDate, description, issuedBy } = req.body;
-    const now = new Date().toISOString();
-    await prisma.$executeRaw`
-      INSERT INTO DisposalCampaign (title, campaignCode, startDate, endDate, status, description, issuedBy, createdAt, updatedAt)
-      VALUES (${title}, ${campaignCode || `TB-TL-${Date.now()}`}, ${startDate || now}, ${endDate || null}, 'OPEN', ${description || ''}, ${issuedBy || 'Ban Giám Đốc CDC Đà Nẵng'}, ${now}, ${now})
-    `;
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'Vui lòng nhập tiêu đề đợt thanh lý' });
+    }
+    const parsedStart = startDate ? new Date(startDate) : new Date();
+    const parsedEnd = endDate ? new Date(endDate) : null;
+    await prisma.disposalCampaign.create({
+      data: {
+        title: String(title).trim(),
+        campaignCode: campaignCode || `TB-TL-${Date.now()}`,
+        startDate: Number.isNaN(parsedStart.getTime()) ? new Date() : parsedStart,
+        endDate: parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? parsedEnd : null,
+        status: 'OPEN',
+        description: description || '',
+        issuedBy: issuedBy || 'Ban Giám Đốc CDC Đà Nẵng'
+      }
+    });
     res.status(201).json({ message: 'Tạo thông báo đợt thanh lý thành công' });
   } catch (error) {
     console.error('Error creating campaign:', error);
@@ -179,22 +190,21 @@ router.put('/:id/inspect', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'M
       return res.status(403).json({ error: 'Bạn chỉ được giám định kỹ thuật tài sản thuộc khối phụ trách.' });
     }
     const { technicalAssessment, technicalInspector, disposalMethod, disposalPrice, note, decisionNumber, fundingSource } = req.body;
-    const now = new Date().toISOString();
 
-    await prisma.$executeRaw`
-      UPDATE Disposal
-      SET technicalAssessment = ${technicalAssessment || 'Hỏng nặng không thể phục hồi, chi phí sửa chữa không hiệu quả'},
-          technicalInspector = ${technicalInspector || req.user?.fullName || 'Cán bộ kỹ thuật chuyên trách'},
-          inspectionDate = ${now},
-          disposalMethod = ${disposalMethod || 'Bán phế liệu'},
-          disposalPrice = ${disposalPrice ? parseFloat(disposalPrice) : null},
-          decisionNumber = ${decisionNumber || 'QĐ số 45/QĐ-TTKSBT'},
-          fundingSource = ${fundingSource || 'Nộp NSNN / Quỹ PTHĐSN'},
-          note = ${note || null},
-          status = 'INSPECTED',
-          updatedAt = ${now}
-      WHERE id = ${disposalId}
-    `;
+    await prisma.disposal.update({
+      where: { id: disposalId },
+      data: {
+        technicalAssessment: technicalAssessment || 'Hỏng nặng không thể phục hồi, chi phí sửa chữa không hiệu quả',
+        technicalInspector: technicalInspector || req.user?.fullName || 'Cán bộ kỹ thuật chuyên trách',
+        inspectionDate: new Date(),
+        disposalMethod: disposalMethod || 'Bán phế liệu',
+        disposalPrice: disposalPrice !== undefined && disposalPrice !== null && disposalPrice !== '' ? parseFloat(disposalPrice) : null,
+        decisionNumber: decisionNumber || 'QĐ số 45/QĐ-TTKSBT',
+        fundingSource: fundingSource || 'Nộp NSNN / Quỹ PTHĐSN',
+        note: note || null,
+        status: 'INSPECTED'
+      }
+    });
 
     res.json({ message: 'Đã lập biên bản kiểm tra kỹ thuật thành công' });
   } catch (error) {

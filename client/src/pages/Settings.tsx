@@ -282,8 +282,8 @@ export default function Settings() {
                 )}
               </div>
 
-              <div className="flex gap-2">
-                <div className="relative flex-1">
+              <div className="flex gap-2 min-w-0">
+                <div className="relative flex-1 min-w-0">
                   <input
                     type={showToken ? 'text' : 'password'}
                     value={botTokenInput}
@@ -381,13 +381,13 @@ export default function Settings() {
                 <Users className="w-3.5 h-3.5 text-[#024383]" />
                 2. Chat ID Nhóm Mặc Định (Nhận tất cả báo hỏng)
               </label>
-              <div className="flex gap-2">
+              <div className="flex gap-2 min-w-0">
                 <input
                   type="text"
                   value={defaultChatId}
                   onChange={(e) => setDefaultChatId(e.target.value)}
                   placeholder="VD: -1002345678901 hoặc -4567890123"
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono text-slate-800 focus:border-[#024383] outline-none"
+                  className="flex-1 min-w-0 w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono text-slate-800 focus:border-[#024383] outline-none"
                 />
                 <button
                   type="button"
@@ -438,18 +438,18 @@ export default function Settings() {
                 ].map((unit) => {
                   const UIcon = unit.icon;
                   return (
-                    <div key={unit.key} className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <span className="sm:w-56 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0">
+                    <div key={unit.key} className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+                      <span className="sm:w-52 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0">
                         <UIcon className="w-3.5 h-3.5 text-slate-500" />
                         {unit.label}
                       </span>
-                      <div className="flex-1 flex gap-1.5">
+                      <div className="flex-1 min-w-0 flex gap-1.5">
                         <input
                           type="text"
                           value={unit.value}
                           onChange={(e) => unit.setter(e.target.value)}
                           placeholder="Mặc định (dùng nhóm chung)"
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 focus:border-[#024383] outline-none"
+                          className="flex-1 min-w-0 w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 focus:border-[#024383] outline-none"
                         />
                         {unit.value.trim() && (
                           <button

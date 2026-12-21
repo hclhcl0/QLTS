@@ -205,6 +205,7 @@ model Disposal {
   campaignName        String?   // Tên đợt thanh lý
   technicalAssessment String?   // Thẩm định tình trạng kỹ thuật
   technicalInspector  String?   // Cán bộ kỹ thuật kiểm tra (Ds. Tính, Cn. Hoàn, Ô. Liên)
+  inspectionDate      DateTime? // Ngày thẩm định tình trạng kỹ thuật
   disposalMethod      String?   // Bán phế liệu, Tiêu hủy, Bán đấu giá
   note                String?
   createdAt           DateTime  @default(now())

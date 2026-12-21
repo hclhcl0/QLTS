@@ -123,25 +123,32 @@ export default function Disposals() {
     setShowDisposalSignaturesModal(false);
   };
 
+  const loadCandidateAssets = async () => {
+    try {
+      const aRes = await apiGet('/assets?limit=10000');
+      if (aRes?.assets) {
+        const sorted = [...aRes.assets].sort((a, b) =>
+          (a.assetCode || '').localeCompare(b.assetCode || '', undefined, { numeric: true, sensitivity: 'base' })
+        );
+        setCandidateAssets(sorted);
+      }
+    } catch (e) {
+      console.error('Error loading candidate assets:', e);
+    }
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
-      const [cRes, dRes, aRes, deptRes, mRes] = await Promise.allSettled([
+      const [cRes, dRes, deptRes, mRes] = await Promise.allSettled([
         apiGet('/disposals/campaigns'),
         apiGet('/disposals'),
-        apiGet('/assets?limit=10000'),
         apiGet('/departments'),
         apiGet('/committee')
       ]);
 
       if (cRes.status === 'fulfilled' && Array.isArray(cRes.value)) setCampaigns(cRes.value);
       if (dRes.status === 'fulfilled' && Array.isArray(dRes.value)) setDisposals(dRes.value);
-      if (aRes.status === 'fulfilled' && aRes.value?.assets) {
-        const sorted = [...aRes.value.assets].sort((a, b) =>
-          (a.assetCode || '').localeCompare(b.assetCode || '', undefined, { numeric: true, sensitivity: 'base' })
-        );
-        setCandidateAssets(sorted);
-      }
       if (deptRes.status === 'fulfilled' && Array.isArray(deptRes.value)) setDepartments(deptRes.value);
       if (mRes.status === 'fulfilled' && Array.isArray(mRes.value)) setCommitteeMembers(mRes.value);
     } catch (e) {
@@ -153,6 +160,7 @@ export default function Disposals() {
 
   useEffect(() => {
     loadData();
+    loadCandidateAssets();
   }, []);
 
   // Multi-select helpers for proposal modal
@@ -424,7 +432,7 @@ export default function Disposals() {
       {/* 2. COMPACT 4-STEP SEGMENTED BAR */}
       <div className="print:hidden p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-2 lg:grid-cols-4 gap-1.5">
         {[
-          { key: 'CAMPAIGNS' as const, step: '1', label: 'Thông báo đợt thanh lý', icon: Bell },
+          { key: 'CAMPAIGNS' as const, step: '1', label: 'Thông báo đợt', icon: Bell },
           { key: 'PROPOSALS' as const, step: '2', label: 'Khoa/Phòng đề xuất', icon: FileText },
           { key: 'INSPECTIONS' as const, step: '3', label: 'Thẩm định kỹ thuật', icon: ClipboardCheck },
           { key: 'BOARD_MEETING' as const, step: '4', label: 'Biên bản Hội đồng', icon: Users },
@@ -436,7 +444,7 @@ export default function Disposals() {
               key={item.key}
               type="button"
               onClick={() => setActiveTab(item.key)}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-left transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-2 rounded-md text-left transition cursor-pointer min-w-0 ${
                 active
                   ? 'bg-blue-700 text-white shadow-2xs'
                   : 'text-slate-700 hover:bg-slate-100/80'
@@ -449,8 +457,8 @@ export default function Disposals() {
               >
                 {item.step}
               </span>
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
-              <span className="text-xs font-semibold truncate">{item.label}</span>
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-slate-500'}`} />
+              <span className="text-[11px] sm:text-xs font-semibold truncate">{item.label}</span>
             </button>
           );
         })}
@@ -657,25 +665,25 @@ export default function Disposals() {
               <table className="w-full text-xs text-left border-collapse">
                 <thead className="bg-slate-50/90 text-slate-600 font-heading font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
                   <tr>
-                    <th className={`${headPy} px-3.5 w-28 whitespace-nowrap`}>Mã TS</th>
-                    <th className={`${headPy} px-3.5 min-w-[230px] whitespace-nowrap`}>Thiết bị &amp; Khoa</th>
-                    <th className={`${headPy} px-3.5 whitespace-nowrap`}>Khối nhận</th>
-                    <th className={`${headPy} px-3.5 min-w-[250px] whitespace-nowrap`}>Lý do &amp; Đánh giá KT</th>
-                    <th className={`${headPy} px-3.5 whitespace-nowrap`}>Trạng thái</th>
-                    <th className={`${headPy} px-3.5 w-32 text-right whitespace-nowrap`}>Thao tác</th>
+                    <th className={`${headPy} px-2.5 w-24 whitespace-nowrap`}>Mã TS</th>
+                    <th className={`${headPy} px-2.5 min-w-[170px] whitespace-nowrap`}>Thiết bị &amp; Khoa</th>
+                    <th className={`${headPy} px-2.5 whitespace-nowrap`}>Khối nhận</th>
+                    <th className={`${headPy} px-2.5 min-w-[180px] whitespace-nowrap`}>Lý do &amp; Đánh giá KT</th>
+                    <th className={`${headPy} px-2.5 whitespace-nowrap`}>Trạng thái</th>
+                    <th className={`${headPy} px-2.5 w-28 text-right whitespace-nowrap`}>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {!loading &&
                     filteredDisposals.map((item: any) => (
                       <tr key={item.id} className="hover:bg-slate-50/75 transition-colors">
-                        <td className={`${cellPy} px-3.5 align-top whitespace-nowrap`}>
+                        <td className={`${cellPy} px-2.5 align-top whitespace-nowrap`}>
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/70 font-mono text-[11px] font-medium text-blue-700">
                             {item.asset?.assetCode || '-'}
                           </span>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top max-w-[300px]`}>
+                        <td className={`${cellPy} px-2.5 align-top max-w-[240px]`}>
                           <div className="font-heading font-semibold text-slate-800 leading-snug line-clamp-2" title={item.asset?.name}>
                             {item.asset?.name}
                           </div>
@@ -684,7 +692,7 @@ export default function Disposals() {
                           </div>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top whitespace-nowrap`}>
+                        <td className={`${cellPy} px-2.5 align-top whitespace-nowrap`}>
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
                               item.asset?.managingUnit === 'DUOC'
@@ -702,7 +710,7 @@ export default function Disposals() {
                           </span>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top max-w-[340px]`}>
+                        <td className={`${cellPy} px-2.5 align-top max-w-[260px]`}>
                           <div className="text-slate-700 line-clamp-2 leading-snug" title={item.reason}>
                             {item.reason}
                           </div>
@@ -717,7 +725,7 @@ export default function Disposals() {
                           </div>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top whitespace-nowrap`}>
+                        <td className={`${cellPy} px-2.5 align-top whitespace-nowrap`}>
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
                               item.status === 'COMPLETED'
@@ -739,7 +747,7 @@ export default function Disposals() {
                           </span>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top text-right whitespace-nowrap`}>
+                        <td className={`${cellPy} px-2.5 align-top text-right whitespace-nowrap`}>
                           {item.status === 'PROPOSED' && (
                             <button
                               onClick={() => handleOpenInspection(item)}

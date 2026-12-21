@@ -713,6 +713,21 @@ async function autoMigrateAndSeed() {
       }
     }
 
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "DisposalCampaign" (
+        "id" SERIAL PRIMARY KEY,
+        "title" TEXT NOT NULL,
+        "campaignCode" TEXT,
+        "startDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "endDate" TIMESTAMP(3),
+        "status" TEXT NOT NULL DEFAULT 'OPEN',
+        "description" TEXT,
+        "issuedBy" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `).catch(() => {});
+
     // 1. Dynamic safe column patch for existing databases (prevents missing column errors)
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "SystemSetting" (
@@ -767,6 +782,7 @@ async function autoMigrateAndSeed() {
       { table: 'Disposal', column: 'campaignName', type: 'TEXT' },
       { table: 'Disposal', column: 'technicalAssessment', type: 'TEXT' },
       { table: 'Disposal', column: 'technicalInspector', type: 'TEXT' },
+      { table: 'Disposal', column: 'inspectionDate', type: 'TIMESTAMP(3)' },
       { table: 'Disposal', column: 'disposalMethod', type: 'TEXT' },
       { table: 'InventorySession', column: 'decisionNumber', type: 'TEXT' },
       { table: 'InventorySession', column: 'fundingSource', type: 'TEXT' }

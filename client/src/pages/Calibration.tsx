@@ -501,25 +501,25 @@ export default function Calibration() {
             <table className="w-full text-xs text-left border-collapse">
               <thead className="bg-slate-50/90 text-slate-600 font-heading font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
                 <tr>
-                  <th className={`${headPy} px-3.5 w-28 whitespace-nowrap`}>Mã TBYT</th>
-                  <th className={`${headPy} px-3.5 min-w-[260px] whitespace-nowrap`}>Thiết bị &amp; Khoa phòng</th>
-                  <th className={`${headPy} px-3.5 whitespace-nowrap`}>Đơn vị &amp; Nghiệm thu</th>
-                  <th className={`${headPy} px-3.5 whitespace-nowrap`}>Thời gian &amp; Hạn tới</th>
-                  <th className={`${headPy} px-3.5 text-right whitespace-nowrap`}>Kết quả &amp; Kinh phí</th>
-                  <th className={`${headPy} px-3.5 w-24 text-right whitespace-nowrap`}>Thao tác</th>
+                  <th className={`${headPy} px-2.5 w-24 whitespace-nowrap`}>Mã TBYT</th>
+                  <th className={`${headPy} px-2.5 min-w-[180px] whitespace-nowrap`}>Thiết bị &amp; Khoa phòng</th>
+                  <th className={`${headPy} px-2.5 whitespace-nowrap`}>Đơn vị &amp; Nghiệm thu</th>
+                  <th className={`${headPy} px-2.5 whitespace-nowrap`}>Thời gian &amp; Hạn tới</th>
+                  <th className={`${headPy} px-2.5 text-right whitespace-nowrap`}>Kết quả &amp; Kinh phí</th>
+                  <th className={`${headPy} px-2.5 w-20 text-right whitespace-nowrap`}>Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {!loading &&
                   filteredRecords.map((r) => (
                     <tr key={r.id} className="hover:bg-slate-50/75 transition-colors">
-                      <td className={`${cellPy} px-3.5 align-top whitespace-nowrap`}>
+                      <td className={`${cellPy} px-2.5 align-top whitespace-nowrap`}>
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/70 font-mono text-[11px] font-medium text-emerald-700">
                           {r.asset?.assetCode || '-'}
                         </span>
                       </td>
 
-                      <td className={`${cellPy} px-3.5 align-top max-w-[340px]`}>
+                      <td className={`${cellPy} px-2.5 align-top max-w-[260px]`}>
                         <div className="font-heading font-semibold text-slate-800 leading-snug line-clamp-2" title={r.asset?.name}>
                           {r.asset?.name}
                         </div>
@@ -552,7 +552,7 @@ export default function Calibration() {
                         </div>
                       </td>
 
-                      <td className={`${cellPy} px-3.5 align-top max-w-[250px]`}>
+                      <td className={`${cellPy} px-2.5 align-top max-w-[210px]`}>
                         <div className="font-medium text-slate-700 leading-snug break-words">
                           {r.vendor || 'TT SMETES'}
                         </div>
@@ -564,7 +564,7 @@ export default function Calibration() {
                         </div>
                       </td>
 
-                      <td className={`${cellPy} px-3.5 align-top whitespace-nowrap`}>
+                      <td className={`${cellPy} px-2.5 align-top whitespace-nowrap`}>
                         <div className="font-medium text-slate-800 tabular-nums">
                           {new Date(r.calibrationDate).toLocaleDateString('vi-VN')}
                         </div>
@@ -577,7 +577,7 @@ export default function Calibration() {
                         )}
                       </td>
 
-                      <td className={`${cellPy} px-3.5 align-top text-right whitespace-nowrap`}>
+                      <td className={`${cellPy} px-2.5 align-top text-right whitespace-nowrap`}>
                         <div>
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
@@ -594,7 +594,7 @@ export default function Calibration() {
                         </div>
                       </td>
 
-                      <td className={`${cellPy} px-3.5 align-top text-right whitespace-nowrap`}>
+                      <td className={`${cellPy} px-2.5 align-top text-right whitespace-nowrap`}>
                         {canEdit ? (
                           <RowActionMenu
                             primary={{
@@ -649,7 +649,7 @@ export default function Calibration() {
           </p>
         </div>
 
-        <div className="border border-slate-400 rounded-lg overflow-hidden font-sans text-xs">
+        <div className="border border-slate-400 rounded-lg overflow-x-auto print:overflow-visible font-sans text-xs">
           <table className="w-full text-left border-collapse">
             <thead className="bg-slate-100 text-center font-bold border-b border-slate-400 divide-x divide-slate-300">
               <tr>
