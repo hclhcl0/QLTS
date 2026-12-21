@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Building2, Printer, Download, Save, RefreshCw,
   CheckCircle2, Users, Search, Settings, Trash2, Edit2,
   Stethoscope, Monitor, Layers, FileText, SlidersHorizontal, ArrowUpDown,
-  ChevronDown, ChevronLeft, ChevronRight, X, Table2, Eye, ArrowUp, ArrowDown, Sparkles, FolderKanban, QrCode
+  ChevronDown, ChevronLeft, ChevronRight, X, Table2, Eye, ArrowUp, ArrowDown, Sparkles, FolderKanban, QrCode, Cpu
 } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { apiGet, apiPost, apiPut, apiDelete, apiDownload } from '../lib/api';
@@ -17,6 +18,13 @@ import {
   matchesSmartSearchClient,
   sortAssetsClient,
 } from '../utils/superSortSearch';
+import {
+  CNTT_DEVICE_FILTERS,
+  CnttDeviceType,
+  combineAssetSpecsText,
+  hasHardwareSpecs,
+  matchesCnttType,
+} from '../utils/hardwareSpecs';
 import { useToast } from '../components/ui/Toast';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import DataTableShell, { useTablePrefs } from '../components/ui/DataTableShell';
@@ -64,25 +72,48 @@ export const COLUMN_GROUPS = [
 
 export default function Inventory() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [committeeMembers, setCommitteeMembers] = useState<CommitteeMember[]>([]);
   const [showCommitteeModal, setShowCommitteeModal] = useState(false);
-  
-  // Managing division selection by Role
-  const defaultInvType = 
+
+  const urlUnit = searchParams.get('managingUnit');
+  const urlDept = searchParams.get('departmentId');
+
+  // Managing division selection by Role (ADMIN defaults to CNTT first for prioritized IT inventory)
+  const defaultInvType =
     user?.role === 'MANAGER_CNTT' ? 'CNTT' :
     user?.role === 'MANAGER_DUOC' ? 'DUOC' :
     user?.role === 'MANAGER_TCHC' ? 'TCHC_HC' :
-    user?.role === 'DEPARTMENT' ? 'BY_DEPT' : 'DUOC';
+    user?.role === 'DEPARTMENT' ? 'BY_DEPT' :
+    urlUnit === 'DUOC' || urlUnit === 'TCHC_HC' || urlUnit === 'TCHC_TOANHA' || urlUnit === 'BY_DEPT' || urlUnit === 'CNTT'
+      ? urlUnit
+      : 'CNTT';
 
   const [inventoryType, setInventoryType] = useState<string>(defaultInvType);
-  
-  // Specific department, floor, or TCHC sub-group selection
-  const [selectedDeptId, setSelectedDeptId] = useState<string>(user?.role === 'DEPARTMENT' && user.departmentId ? user.departmentId.toString() : '');
+
+  // Specific department, floor, room, or CNTT/TCHC sub-group selection
+  const [selectedDeptId, setSelectedDeptId] = useState<string>(
+    user?.role === 'DEPARTMENT' && user.departmentId ? user.departmentId.toString() : (urlDept || '')
+  );
   const [selectedFloor, setSelectedFloor] = useState<string>('Tất cả tầng');
+  const [selectedRoom, setSelectedRoom] = useState<string>('');
   const [selectedAssetGroup, setSelectedAssetGroup] = useState<string>('');
+  const [cnttType, setCnttType] = useState<CnttDeviceType>('');
+  const [missingSpecsOnly, setMissingSpecsOnly] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (user?.role === 'ADMIN' || user?.role === 'VIEWER') {
+      if (urlUnit && ['CNTT', 'DUOC', 'TCHC_HC', 'TCHC_TOANHA', 'BY_DEPT'].includes(urlUnit)) {
+        setInventoryType(urlUnit);
+      }
+      if (urlDept !== null) {
+        setSelectedDeptId(urlDept);
+      }
+    }
+  }, [urlUnit, urlDept, user?.role]);
   
   const [assets, setAssets] = useState<any[]>([]);
   const [serverTotal, setServerTotal] = useState<number>(0);
@@ -490,7 +521,7 @@ export default function Inventory() {
     return m.role === 'THANHVIEN' || m.role.startsWith('THANHVIEN');
   });
 
-  // Floor counts across currently loaded division assets
+  // Floor counts & Room options across currently loaded division assets
   const floorCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const a of assets) {
@@ -500,19 +531,47 @@ export default function Inventory() {
     return counts;
   }, [assets]);
 
-  // Filtered Assets (Multi-token 14-field Super Search + Smart Tags + Floor + Status)
+  const roomOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of assets) {
+      if (selectedFloor && selectedFloor !== 'Tất cả tầng') {
+        const fl = a.floor && a.floor.trim() ? a.floor.trim() : 'NONE';
+        if (fl !== selectedFloor) continue;
+      }
+      const k = a.locationDetail && a.locationDetail.trim() ? a.locationDetail.trim() : 'NONE';
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === 'NONE') return 1;
+        if (b.value === 'NONE') return -1;
+        if (b.count !== a.count) return b.count - a.count;
+        return a.value.localeCompare(b.value, 'vi');
+      });
+  }, [assets, selectedFloor]);
+
+  // Filtered Assets (Multi-token 14-field Super Search + Floor + Room + CNTT preset + Status)
   const filteredAssets = useMemo(() => {
     return assets.filter(a => {
       if (selectedFloor && selectedFloor !== 'Tất cả tầng') {
         const fl = a.floor && a.floor.trim() ? a.floor.trim() : 'NONE';
         if (fl !== selectedFloor) return false;
       }
+      if (selectedRoom) {
+        const rm = a.locationDetail && a.locationDetail.trim() ? a.locationDetail.trim() : 'NONE';
+        if (rm !== selectedRoom) return false;
+      }
+      if (inventoryType === 'CNTT') {
+        if (cnttType && !matchesCnttType(a.name, cnttType)) return false;
+        if (missingSpecsOnly && hasHardwareSpecs(a.hardwareSpecs)) return false;
+      }
       if (!matchesSmartSearchClient(a, searchTerm)) return false;
       if (statusFilter === 'ALL') return true;
       if (statusFilter === 'DIFF') return (a.quantityDifference || 0) !== 0;
       return a.currentStatus === statusFilter;
     });
-  }, [assets, searchTerm, statusFilter, selectedFloor]);
+  }, [assets, searchTerm, statusFilter, selectedFloor, selectedRoom, inventoryType, cnttType, missingSpecsOnly]);
 
   // Sorted Assets (Multi-level Physical Floor / Function / Natural Sort)
   const sortedAssets = useMemo(() => {
@@ -548,6 +607,11 @@ export default function Inventory() {
     }
     if (selectedDeptId) params.append('departmentId', selectedDeptId);
     if (selectedFloor && selectedFloor !== 'Tất cả tầng') params.append('floor', selectedFloor);
+    if (selectedRoom) params.append('locationDetail', selectedRoom);
+    if (inventoryType === 'CNTT') {
+      if (cnttType) params.append('cnttType', cnttType);
+      if (missingSpecsOnly) params.append('missingSpecs', '1');
+    }
     if (searchTerm.trim()) params.append('search', searchTerm.trim());
     params.append('inventoryDate', inventoryDate);
     params.append('signaturesJson', JSON.stringify(signatures));
@@ -813,27 +877,12 @@ export default function Inventory() {
       {/* 2. UNIFIED DIVISION TABS & COMPACT FILTER STRIP */}
       <div className="print:hidden bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Role-scoped Division Tabs (single swipeable row on mobile) */}
+          {/* Role-scoped Division Tabs (CNTT prioritized first) */}
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap w-full sm:w-auto pb-0.5 sm:pb-0">
-            {(!user || user.role === 'ADMIN' || user.role === 'MANAGER_DUOC') && (
+            {(!user || user.role === 'ADMIN' || user.role === 'VIEWER' || user.role === 'MANAGER_CNTT') && (
               <button
                 type="button"
-                onClick={() => { setInventoryType('DUOC'); setSelectedDeptId(''); setSelectedAssetGroup(''); setPage(1); }}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  inventoryType === 'DUOC'
-                    ? 'bg-blue-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Stethoscope className="w-3.5 h-3.5" />
-                <span>TBYT (Dược)</span>
-              </button>
-            )}
-
-            {(!user || user.role === 'ADMIN' || user.role === 'MANAGER_CNTT') && (
-              <button
-                type="button"
-                onClick={() => { setInventoryType('CNTT'); setSelectedDeptId(''); setSelectedAssetGroup(''); setPage(1); }}
+                onClick={() => { setInventoryType('CNTT'); setSelectedDeptId(''); setSelectedAssetGroup(''); setSelectedRoom(''); setPage(1); }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   inventoryType === 'CNTT'
                     ? 'bg-blue-700 text-white shadow-xs'
@@ -845,10 +894,25 @@ export default function Inventory() {
               </button>
             )}
 
-            {(!user || user.role === 'ADMIN' || user.role === 'MANAGER_TCHC') && (
+            {(!user || user.role === 'ADMIN' || user.role === 'VIEWER' || user.role === 'MANAGER_DUOC') && (
               <button
                 type="button"
-                onClick={() => { setInventoryType('TCHC_HC'); setSelectedDeptId(''); setSelectedAssetGroup(''); setPage(1); }}
+                onClick={() => { setInventoryType('DUOC'); setSelectedDeptId(''); setSelectedAssetGroup(''); setSelectedRoom(''); setCnttType(''); setMissingSpecsOnly(false); setPage(1); }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  inventoryType === 'DUOC'
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Stethoscope className="w-3.5 h-3.5" />
+                <span>TBYT (Dược)</span>
+              </button>
+            )}
+
+            {(!user || user.role === 'ADMIN' || user.role === 'VIEWER' || user.role === 'MANAGER_TCHC') && (
+              <button
+                type="button"
+                onClick={() => { setInventoryType('TCHC_HC'); setSelectedDeptId(''); setSelectedAssetGroup(''); setSelectedRoom(''); setCnttType(''); setMissingSpecsOnly(false); setPage(1); }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   inventoryType === 'TCHC_HC'
                     ? 'bg-blue-700 text-white shadow-xs'
@@ -860,10 +924,10 @@ export default function Inventory() {
               </button>
             )}
 
-            {(!user || user.role === 'ADMIN' || user.role === 'MANAGER_TCHC') && (
+            {(!user || user.role === 'ADMIN' || user.role === 'VIEWER' || user.role === 'MANAGER_TCHC') && (
               <button
                 type="button"
-                onClick={() => { setInventoryType('TCHC_TOANHA'); setSelectedDeptId(''); setSelectedAssetGroup(''); setPage(1); }}
+                onClick={() => { setInventoryType('TCHC_TOANHA'); setSelectedDeptId(''); setSelectedAssetGroup(''); setSelectedRoom(''); setCnttType(''); setMissingSpecsOnly(false); setPage(1); }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   inventoryType === 'TCHC_TOANHA'
                     ? 'bg-blue-700 text-white shadow-xs'
@@ -875,12 +939,15 @@ export default function Inventory() {
               </button>
             )}
 
-            {(!user || user.role === 'ADMIN' || user.role === 'DEPARTMENT') && (
+            {(!user || user.role === 'ADMIN' || user.role === 'VIEWER' || user.role === 'DEPARTMENT') && (
               <button
                 type="button"
                 onClick={() => {
                   setInventoryType('BY_DEPT');
                   setSelectedAssetGroup('');
+                  setSelectedRoom('');
+                  setCnttType('');
+                  setMissingSpecsOnly(false);
                   setPage(1);
                   if (user?.role === 'DEPARTMENT' && user.departmentId) {
                     setSelectedDeptId(user.departmentId.toString());
@@ -1060,8 +1127,64 @@ export default function Inventory() {
               <option value="KHONG_SU_DUNG">Không sử dụng</option>
               <option value="DIFF">Có chênh lệch SL</option>
             </select>
+
+            <select
+              value={selectedRoom}
+              onChange={e => { setSelectedRoom(e.target.value); setPage(1); }}
+              aria-label="Lọc theo Phòng làm việc"
+              className="w-full md:w-44 px-3 py-2 md:py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 outline-none focus:border-blue-600"
+            >
+              <option value="">Phòng làm việc ({roomOptions.length})</option>
+              {roomOptions.map(rm => (
+                <option key={rm.value} value={rm.value}>
+                  {rm.value === 'NONE' ? 'Chưa gắn phòng' : rm.value} ({rm.count})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
+
+        {/* CNTT Quick Stocktaking Filter Strip */}
+        {inventoryType === 'CNTT' && (
+          <div className="pt-1.5 border-t border-cyan-100/80 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-cyan-800 inline-flex items-center gap-1 mr-1 shrink-0">
+              <Cpu className="w-3.5 h-3.5 text-cyan-700" />
+              Nhóm CNTT:
+            </span>
+            {CNTT_DEVICE_FILTERS.map(opt => {
+              const active = cnttType === opt.value;
+              return (
+                <button
+                  key={opt.value || 'ALL_CNTT'}
+                  type="button"
+                  onClick={() => {
+                    setCnttType(active && opt.value ? '' : opt.value);
+                    setPage(1);
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-cyan-700 text-white border-cyan-700 font-semibold'
+                      : 'bg-cyan-50/50 text-slate-700 border-cyan-200/70 hover:bg-cyan-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => { setMissingSpecsOnly(v => !v); setPage(1); }}
+              className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                missingSpecsOnly
+                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                  : 'bg-amber-50/60 text-amber-800 border-amber-200 hover:bg-amber-100/60'
+              }`}
+              title="Lọc nhanh máy tính CNTT chưa nhập CPU/RAM/Mainboard"
+            >
+              Thiếu CPU/RAM
+            </button>
+          </div>
+        )}
 
         {/* 1-Click Floor Pill Strip + 2-Level Super Sort */}
         <div className={`${showMobileFilters ? 'flex' : 'hidden'} md:flex pt-1.5 border-t border-slate-100 flex-col xl:flex-row xl:items-center justify-between gap-2`}>
@@ -1265,18 +1388,39 @@ export default function Inventory() {
                         <div className="font-medium text-slate-900 line-clamp-2 leading-snug" title={asset.name}>
                           {asset.name}
                         </div>
-                        {(asset.specifications || asset.managingUnit || asset.assetGroup) && (
-                          <div className="text-[11px] text-slate-400 truncate mt-0.5 flex items-center gap-1" title={asset.specifications || ''}>
-                            {asset.assetGroup && TCHC_GROUP_META[asset.assetGroup] ? (
-                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-medium border shrink-0 ${TCHC_GROUP_META[asset.assetGroup].badgeClass}`}>
-                                {TCHC_GROUP_META[asset.assetGroup].label}
-                              </span>
-                            ) : (
-                              <span>{asset.managingUnit === 'DUOC' ? 'Khoa Dược' : asset.managingUnit === 'CNTT' ? 'Tổ CNTT' : 'Phòng TCHC'}</span>
-                            )}
-                            {asset.specifications ? ` · ${asset.specifications}` : ''}
-                          </div>
-                        )}
+                        {(() => {
+                          const combinedSpecs = combineAssetSpecsText(asset.specifications, asset.hardwareSpecs);
+                          return (
+                            <>
+                              {(combinedSpecs || asset.managingUnit || asset.assetGroup) && (
+                                <div className="text-[11px] text-slate-400 truncate mt-0.5 flex items-center gap-1" title={combinedSpecs || ''}>
+                                  {asset.assetGroup && TCHC_GROUP_META[asset.assetGroup] ? (
+                                    <span className={`px-1.5 py-0.2 rounded text-[10px] font-medium border shrink-0 ${TCHC_GROUP_META[asset.assetGroup].badgeClass}`}>
+                                      {TCHC_GROUP_META[asset.assetGroup].label}
+                                    </span>
+                                  ) : (
+                                    <span>{asset.managingUnit === 'DUOC' ? 'Khoa Dược' : asset.managingUnit === 'CNTT' ? 'Tổ CNTT' : 'Phòng TCHC'}</span>
+                                  )}
+                                  {combinedSpecs ? ` · ${combinedSpecs}` : ''}
+                                </div>
+                              )}
+                              {(asset.receiptVoucherCode || asset.issueVoucherCode) && (
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                  {asset.receiptVoucherCode && (
+                                    <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-mono">
+                                      PNK: {asset.receiptVoucherCode}
+                                    </span>
+                                  )}
+                                  {asset.issueVoucherCode && (
+                                    <span className="px-1.5 py-0.2 rounded bg-cyan-50 text-cyan-700 border border-cyan-200/80 text-[10px] font-mono">
+                                      PXK: {asset.issueVoucherCode}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className={`px-2.5 ${cellPy} align-top`}>
                         <div className="text-xs text-slate-700 truncate" title={asset.locationDetail || asset.assignedTo || asset.department?.name || ''}>
@@ -1825,8 +1969,10 @@ export default function Inventory() {
                     {isCol('name') && (
                       <td className="p-2 font-semibold text-slate-900">
                         <div>{asset.name}</div>
-                        {asset.specifications && (
-                          <div className="text-[10px] text-slate-500 font-normal">{asset.specifications}</div>
+                        {combineAssetSpecsText(asset.specifications, asset.hardwareSpecs) && (
+                          <div className="text-[10px] text-slate-500 font-normal">
+                            {combineAssetSpecsText(asset.specifications, asset.hardwareSpecs)}
+                          </div>
                         )}
                       </td>
                     )}

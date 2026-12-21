@@ -124,3 +124,30 @@ export function isComputerAssetLike(
   const hay = `${assetName || ''} ${categoryName || ''}`.toLowerCase();
   return /(máy vi tính|máy tính|laptop|workstation|máy trạm|server|máy chủ|all in one|mini pc|\bpc\b|khối cpu)/i.test(hay);
 }
+
+export type CnttDeviceType = '' | 'PC' | 'LAPTOP' | 'PRINTER' | 'NETWORK';
+
+export const CNTT_DEVICE_FILTERS: ReadonlyArray<{ value: CnttDeviceType; label: string }> = [
+  { value: '', label: 'Tất cả CNTT' },
+  { value: 'PC', label: 'Máy vi tính / PC' },
+  { value: 'LAPTOP', label: 'Laptop' },
+  { value: 'PRINTER', label: 'Máy in / Scan' },
+  { value: 'NETWORK', label: 'Mạng / Server / UPS' },
+];
+
+/** Matches an asset name against CNTT sub-category presets (mirrors backend buildCnttPresetFilters). */
+export function matchesCnttType(assetName?: string | null, cnttType?: CnttDeviceType): boolean {
+  if (!cnttType) return true;
+  const name = (assetName || '').toLowerCase();
+  if (cnttType === 'PC') {
+    const isLaptop = /(laptop|notebook|macbook)/i.test(name);
+    const isPc = /(máy vi tính|máy tính|workstation|máy trạm|all in one|khối cpu|mini pc)/i.test(name);
+    return isPc && !isLaptop;
+  }
+  if (cnttType === 'LAPTOP') return /(laptop|notebook|macbook)/i.test(name);
+  if (cnttType === 'PRINTER') return /(máy in|máy scan|photocopy|in laser|in phun|mực in)/i.test(name);
+  if (cnttType === 'NETWORK') {
+    return /(switch|router|wifi|access point|server|máy chủ|firewall|tủ rack|ups|lưu điện|camera|nvr|thiết bị mạng)/i.test(name);
+  }
+  return true;
+}

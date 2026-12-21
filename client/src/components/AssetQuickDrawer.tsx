@@ -5,9 +5,17 @@ import { Asset, MANAGING_UNIT_LABELS, STATUS_LABELS, TCHC_GROUP_META } from '../
 import { useToast } from './ui/Toast';
 import StatusBadge from './ui/StatusBadge';
 import HardwareSpecsGrid from './HardwareSpecsGrid';
+import HardwareSpecsFieldsGrid from './HardwareSpecsFieldsGrid';
 import StockVoucherFieldsGrid from './StockVoucherFieldsGrid';
 import StockVoucherDisplayGrid from './StockVoucherDisplayGrid';
-import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
+import {
+  ComputerHardwareSpecs,
+  formatHardwareSpecsSummary,
+  hasHardwareSpecs,
+  isComputerAssetLike,
+  parseHardwareSpecs,
+  serializeHardwareSpecs,
+} from '../utils/hardwareSpecs';
 import {
   EMPTY_STOCK_VOUCHER,
   StockVoucherFormValues,
@@ -57,6 +65,9 @@ export default function AssetQuickDrawer({
   const [editingVouchers, setEditingVouchers] = useState(false);
   const [savingVouchers, setSavingVouchers] = useState(false);
   const [voucherDraft, setVoucherDraft] = useState<StockVoucherFormValues>({ ...EMPTY_STOCK_VOUCHER });
+  const [editingHw, setEditingHw] = useState(false);
+  const [savingHw, setSavingHw] = useState(false);
+  const [hwDraft, setHwDraft] = useState<ComputerHardwareSpecs>({});
 
   useEffect(() => {
     if (!assetId) return;
@@ -82,8 +93,11 @@ export default function AssetQuickDrawer({
   useEffect(() => {
     setEditingVouchers(false);
     setVoucherDraft(extractStockVoucherValues(asset));
+    setEditingHw(false);
+    setHwDraft(parseHardwareSpecs(asset?.hardwareSpecs));
   }, [
     asset?.id,
+    asset?.hardwareSpecs,
     asset?.receiptVoucherCode,
     asset?.receiptDate,
     asset?.supplierName,
@@ -92,6 +106,24 @@ export default function AssetQuickDrawer({
     asset?.warehouseKeeper,
     asset?.receiverName,
   ]);
+
+  const handleSaveHw = async () => {
+    if (!asset || !canManage) return;
+    setSavingHw(true);
+    try {
+      await apiPut(`/assets/${asset.id}`, {
+        hardwareSpecs: serializeHardwareSpecs(hwDraft),
+      });
+      toast.success('Đã lưu cấu hình phần cứng máy tính!');
+      setEditingHw(false);
+      queryClient.invalidateQueries({ queryKey: ['asset', asset.id] });
+      queryClient.invalidateQueries({ queryKey: ['assets'] });
+    } catch (err: any) {
+      toast.error(err.message || 'Không thể lưu cấu hình phần cứng');
+    } finally {
+      setSavingHw(false);
+    }
+  };
 
   const handleSaveVouchers = async () => {
     if (!asset || !canManage) return;
@@ -252,17 +284,68 @@ export default function AssetQuickDrawer({
               )}
 
               {/* Technical Configuration / Specs */}
-              {(hasHardwareSpecs(asset.hardwareSpecs) || asset.specifications || asset.manufacturer || asset.countryOfOrigin || asset.decisionNumber) && (
+              {(isComputerAssetLike(asset.managingUnit, asset.name) ||
+                hasHardwareSpecs(asset.hardwareSpecs) ||
+                asset.specifications ||
+                asset.manufacturer ||
+                asset.countryOfOrigin ||
+                asset.decisionNumber) && (
                 <div className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-slate-700">
-                    <Cpu className="w-4 h-4 text-blue-600" />
-                    <span>Thông số & Cấu hình thiết bị</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-slate-700">
+                      <Cpu className="w-4 h-4 text-blue-600" />
+                      <span>Thông số & Cấu hình thiết bị</span>
+                    </div>
+                    {canManage && (isComputerAssetLike(asset.managingUnit, asset.name) || hasHardwareSpecs(asset.hardwareSpecs)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHwDraft(parseHardwareSpecs(asset.hardwareSpecs));
+                          setEditingHw((prev) => !prev);
+                        }}
+                        className="px-2.5 py-1 rounded-md border border-cyan-300 bg-white hover:bg-cyan-50 text-cyan-800 text-[11px] font-medium cursor-pointer transition"
+                      >
+                        {editingHw
+                          ? 'Hủy'
+                          : hasHardwareSpecs(asset.hardwareSpecs)
+                          ? 'Sửa CPU/RAM'
+                          : 'Nhập CPU/RAM'}
+                      </button>
+                    )}
                   </div>
-                  <HardwareSpecsGrid hardwareSpecs={asset.hardwareSpecs} />
-                  {asset.specifications && asset.specifications.trim() !== formatHardwareSpecsSummary(asset.hardwareSpecs) && (
-                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                      {asset.specifications}
-                    </p>
+
+                  {editingHw ? (
+                    <div className="space-y-2.5">
+                      <HardwareSpecsFieldsGrid
+                        values={hwDraft}
+                        onChange={setHwDraft}
+                        compact
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={savingHw}
+                          onClick={handleSaveHw}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-medium cursor-pointer disabled:opacity-60 transition"
+                        >
+                          {savingHw ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Save className="w-3.5 h-3.5" />
+                          )}
+                          <span>{savingHw ? 'Đang lưu...' : 'Lưu cấu hình'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <HardwareSpecsGrid hardwareSpecs={asset.hardwareSpecs} />
+                      {asset.specifications && asset.specifications.trim() !== formatHardwareSpecsSummary(asset.hardwareSpecs) && (
+                        <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                          {asset.specifications}
+                        </p>
+                      )}
+                    </>
                   )}
                   <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
                     {asset.manufacturer && (

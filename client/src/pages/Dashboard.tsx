@@ -333,22 +333,22 @@ export default function Dashboard() {
     if (isAdmin || isViewer) {
       return [
         {
+          key: 'CNTT',
+          label: 'Khối CNTT · IT (Ưu tiên kiểm kê)',
+          count: stats.managingUnits?.cntt?.total ?? 0,
+          healthy: stats.managingUnits?.cntt?.dangSuDung ?? 0,
+          issue: stats.managingUnits?.cntt?.baoTri ?? 0,
+          barColor: 'bg-[#0891B2]',
+          onClick: () => navigate('/assets?managingUnit=CNTT'),
+        },
+        {
           key: 'DUOC',
           label: 'Khối TBYT · Khoa Dược',
           count: stats.managingUnits?.duoc?.total ?? 0,
           healthy: stats.managingUnits?.duoc?.dangSuDung ?? 0,
           issue: stats.managingUnits?.duoc?.baoTri ?? 0,
-          barColor: 'bg-[#0891B2]',
-          onClick: () => navigate('/assets?managingUnit=DUOC'),
-        },
-        {
-          key: 'CNTT',
-          label: 'Khối CNTT · IT',
-          count: stats.managingUnits?.cntt?.total ?? 0,
-          healthy: stats.managingUnits?.cntt?.dangSuDung ?? 0,
-          issue: stats.managingUnits?.cntt?.baoTri ?? 0,
           barColor: 'bg-[#059669]',
-          onClick: () => navigate('/assets?managingUnit=CNTT'),
+          onClick: () => navigate('/assets?managingUnit=DUOC'),
         },
         {
           key: 'TCHC_HC',
@@ -694,13 +694,13 @@ export default function Dashboard() {
 
               <button
                 type="button"
-                onClick={() => navigate('/inventory')}
-                title="Kiểm kê tài sản C53-HD"
+                onClick={() => navigate(isAdmin || isCntt ? '/inventory?managingUnit=CNTT' : '/inventory')}
+                title={isAdmin || isCntt ? 'Kiểm kê thiết bị CNTT (C53-HD)' : 'Kiểm kê tài sản C53-HD'}
                 aria-label="Kiểm kê tài sản"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition cursor-pointer"
               >
                 <ClipboardCheck className="w-4 h-4 text-teal-600" />
-                <span className="hidden xl:inline">Kiểm kê</span>
+                <span className="hidden xl:inline">{isAdmin || isCntt ? 'Kiểm kê CNTT' : 'Kiểm kê'}</span>
               </button>
 
               <button
@@ -1486,8 +1486,8 @@ export default function Dashboard() {
                 className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-xl bg-white focus:border-blue-600 outline-none"
               >
                 <option value="">Tất cả khối</option>
-                <option value="DUOC">Khoa Dược</option>
                 <option value="CNTT">Tổ CNTT</option>
+                <option value="DUOC">Khoa Dược</option>
                 <option value="TCHC">Phòng TCHC</option>
               </select>
             )}

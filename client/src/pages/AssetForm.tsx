@@ -7,9 +7,9 @@ import { AssetCategory, Department, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GR
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import StockVoucherFieldsGrid from '../components/StockVoucherFieldsGrid';
+import HardwareSpecsFieldsGrid from '../components/HardwareSpecsFieldsGrid';
 import {
   ComputerHardwareSpecs,
-  HARDWARE_SPEC_FIELDS,
   formatHardwareSpecsSummary,
   hasHardwareSpecs,
   isComputerAssetLike,
@@ -679,27 +679,7 @@ export default function AssetForm() {
 
                       {isHardwareOpen && (
                         <>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-                            {HARDWARE_SPEC_FIELDS.map((field) => (
-                              <div key={field.key}>
-                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                                  {field.label}
-                                </label>
-                                <input
-                                  type="text"
-                                  placeholder={field.placeholder}
-                                  value={hwSpecs[field.key] || ''}
-                                  onChange={(e) =>
-                                    setHwSpecs((prev) => ({
-                                      ...prev,
-                                      [field.key]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full border border-slate-300 rounded-xl bg-white px-3 py-1.5 text-xs focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                                />
-                              </div>
-                            ))}
-                          </div>
+                          <HardwareSpecsFieldsGrid values={hwSpecs} onChange={setHwSpecs} />
                           {hwSummaryPreview && (
                             <div className="text-[11px] text-slate-600 bg-white/80 border border-cyan-100 rounded-xl px-3 py-1.5">
                               <span className="font-semibold text-cyan-800">Tóm tắt tự động: </span>

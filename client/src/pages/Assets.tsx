@@ -30,6 +30,8 @@ import {
   Sparkles,
   FolderKanban,
   Wrench,
+  ClipboardCheck,
+  Cpu,
 } from 'lucide-react';
 import { Asset, Department, AssetCategory, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GROUP_META } from '../types';
 import {
@@ -51,6 +53,7 @@ import AssetQuickDrawer from '../components/AssetQuickDrawer';
 import DataTableShell, { useTablePrefs } from '../components/ui/DataTableShell';
 import RowActionMenu from '../components/ui/RowActionMenu';
 import { combineAssetSpecsText } from '../utils/hardwareSpecs';
+import { CNTT_DEVICE_FILTERS, CnttDeviceType } from '../utils/hardwareSpecs';
 
 const FLOORS = [
   'Tất cả tầng',
@@ -82,6 +85,18 @@ export default function Assets() {
   const [searchParams] = useSearchParams();
   const { density, setDensity, cellPy, headPy } = useTablePrefs('assets');
 
+  const hasExplicitScopeOrFilterParam = Boolean(
+    searchParams.get('managingUnit') ||
+      searchParams.get('buildingAsset') ||
+      searchParams.get('status') ||
+      searchParams.get('search') ||
+      searchParams.get('departmentId') ||
+      searchParams.get('categoryId') ||
+      searchParams.get('assetGroup') ||
+      searchParams.get('floor') ||
+      searchParams.get('locationDetail')
+  );
+
   const defaultTabByRole =
     user?.role === 'MANAGER_CNTT'
       ? 'CNTT'
@@ -89,7 +104,11 @@ export default function Assets() {
       ? 'DUOC'
       : user?.role === 'MANAGER_TCHC'
       ? 'TCHC_HC'
-      : 'ALL';
+      : user?.role === 'DEPARTMENT'
+      ? 'ALL'
+      : hasExplicitScopeOrFilterParam
+      ? 'ALL'
+      : 'CNTT';
 
   const initialUnit = searchParams.get('managingUnit') || defaultTabByRole;
   const initialBuilding = searchParams.get('buildingAsset');
@@ -132,6 +151,9 @@ export default function Assets() {
   const [selectedDept, setSelectedDept] = useState<string>(initialDept);
   const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get('status') || '');
   const [selectedLocation, setSelectedLocation] = useState<string>(searchParams.get('location') || '');
+  const [cnttType, setCnttType] = useState<CnttDeviceType>('');
+  const [missingSpecsOnly, setMissingSpecsOnly] = useState<boolean>(false);
+  const [missingVoucherOnly, setMissingVoucherOnly] = useState<boolean>(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(
     Boolean((!isDeptUser && searchParams.get('departmentId')) || searchParams.get('categoryId') || searchParams.get('location'))
   );
@@ -247,6 +269,11 @@ export default function Assets() {
     }
     if (selectedStatus) params.append('status', selectedStatus);
     if (selectedLocation) params.append('location', selectedLocation);
+    if (activeTab === 'CNTT') {
+      if (cnttType) params.append('cnttType', cnttType);
+      if (missingSpecsOnly) params.append('missingSpecs', '1');
+      if (missingVoucherOnly) params.append('missingVoucher', '1');
+    }
     return params;
   }, [
     debouncedSearch,
@@ -258,6 +285,9 @@ export default function Assets() {
     selectedAssetGroup,
     selectedStatus,
     selectedLocation,
+    cnttType,
+    missingSpecsOnly,
+    missingVoucherOnly,
   ]);
 
   const {
@@ -528,6 +558,9 @@ export default function Assets() {
     if (!isDeptUser) setSelectedDept('');
     setSelectedStatus('');
     setSelectedLocation('');
+    setCnttType('');
+    setMissingSpecsOnly(false);
+    setMissingVoucherOnly(false);
     setSortBy('assetCode');
     setSortOrder('asc');
     setSortBy2('');
@@ -538,14 +571,14 @@ export default function Assets() {
 
   const isViewer = user?.role === 'VIEWER';
   const divisionTabs = [
+    ...(user?.role === 'ADMIN' || isViewer || user?.role === 'MANAGER_CNTT' || isDeptUser
+      ? [{ id: 'CNTT', label: 'Tổ CNTT (IT)', icon: Monitor }]
+      : []),
     ...(user?.role === 'ADMIN' || isViewer || isDeptUser
       ? [{ id: 'ALL', label: 'Tất cả CDC', icon: Layers }]
       : []),
     ...(user?.role === 'ADMIN' || isViewer || user?.role === 'MANAGER_DUOC' || isDeptUser
       ? [{ id: 'DUOC', label: 'Khoa Dược (TBYT)', icon: Stethoscope }]
-      : []),
-    ...(user?.role === 'ADMIN' || isViewer || user?.role === 'MANAGER_CNTT' || isDeptUser
-      ? [{ id: 'CNTT', label: 'Tổ CNTT (IT)', icon: Monitor }]
       : []),
     ...(user?.role === 'ADMIN' || isViewer || user?.role === 'MANAGER_TCHC' || isDeptUser
       ? [
@@ -567,6 +600,7 @@ export default function Assets() {
     debouncedSearch ||
       selectedStatus ||
       selectedAssetGroup ||
+      (activeTab === 'CNTT' && (cnttType || missingSpecsOnly || missingVoucherOnly)) ||
       activeAdvancedCount > 0 ||
       sortBy !== 'assetCode' ||
       sortOrder !== 'asc' ||
@@ -660,6 +694,18 @@ export default function Assets() {
             <span className="hidden lg:inline">{exporting ? 'Đang xuất...' : 'Excel'}</span>
           </button>
 
+          {activeTab === 'CNTT' && (
+            <button
+              type="button"
+              onClick={() => navigate('/inventory?managingUnit=CNTT')}
+              title="Mở sổ kiểm kê C53-HD riêng cho Tổ CNTT"
+              className="flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:py-2 rounded-md border border-cyan-300 bg-cyan-50/80 hover:bg-cyan-100 text-cyan-800 text-xs font-semibold transition cursor-pointer"
+            >
+              <ClipboardCheck className="w-4 h-4 text-cyan-700" />
+              <span className="hidden md:inline">Kiểm kê CNTT</span>
+            </button>
+          )}
+
           {canManage && (
             <button
               type="button"
@@ -675,7 +721,7 @@ export default function Assets() {
       </div>
 
       {/* Unified Top Bar: Division Segmented Tabs + Group-by View Switcher */}
-      <div className="bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
           {divisionTabs.map((tab) => {
             const Icon = tab.icon;
@@ -687,6 +733,11 @@ export default function Assets() {
                 onClick={() => {
                   setActiveTab(tab.id);
                   setSelectedRoom('');
+                  if (tab.id !== 'CNTT') {
+                    setCnttType('');
+                    setMissingSpecsOnly(false);
+                    setMissingVoucherOnly(false);
+                  }
                   if (selectedAssetGroup) {
                     const meta = TCHC_GROUP_META[selectedAssetGroup];
                     const keepGroup =
@@ -743,7 +794,7 @@ export default function Assets() {
       {/* UI/UX Pro Max: 2-Tier Compact Omnibox Search & Facet Command Deck */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3 space-y-2.5 relative">
         {/* Tier 1: Unified Single-Row Omnibox + Mobile Filter Trigger + Desktop Selectors */}
-        <div className="flex flex-col xl:flex-row gap-2">
+        <div className="flex flex-col 2xl:flex-row gap-2">
           {/* Omnibox Input + Mobile Collapsible Filter Toggle */}
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <div className="relative flex-1 min-w-0">
@@ -1214,6 +1265,67 @@ export default function Assets() {
               })}
           </div>
         </div>
+
+        {/* Dedicated CNTT Quick Strip */}
+        {activeTab === 'CNTT' && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-cyan-100/80">
+            <span className="text-[11px] font-semibold text-cyan-800 inline-flex items-center gap-1 mr-1 shrink-0">
+              <Cpu className="w-3.5 h-3.5 text-cyan-700" />
+              Lọc nhanh CNTT:
+            </span>
+            {CNTT_DEVICE_FILTERS.map((opt) => {
+              const active = cnttType === opt.value;
+              return (
+                <button
+                  key={opt.value || 'ALL_CNTT'}
+                  type="button"
+                  onClick={() => {
+                    setCnttType(active && opt.value ? '' : opt.value);
+                    setPage(1);
+                  }}
+                  className={`px-2.5 py-0.5 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-cyan-700 text-white border-cyan-700 font-semibold'
+                      : 'bg-cyan-50/50 text-slate-700 border-cyan-200/70 hover:bg-cyan-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <span className="text-slate-300 hidden sm:inline">|</span>
+            <button
+              type="button"
+              onClick={() => {
+                setMissingSpecsOnly((v) => !v);
+                setPage(1);
+              }}
+              className={`px-2.5 py-0.5 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                missingSpecsOnly
+                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                  : 'bg-amber-50/60 text-amber-800 border-amber-200 hover:bg-amber-100/60'
+              }`}
+              title="Lọc nhanh máy tính/thiết bị CNTT chưa nhập CPU, Mainboard, RAM, Ổ cứng"
+            >
+              Thiếu CPU/RAM
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMissingVoucherOnly((v) => !v);
+                setPage(1);
+              }}
+              className={`px-2.5 py-0.5 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                missingVoucherOnly
+                  ? 'bg-emerald-700 text-white border-emerald-700 font-semibold'
+                  : 'bg-emerald-50/60 text-emerald-800 border-emerald-200 hover:bg-emerald-100/60'
+              }`}
+              title="Lọc nhanh thiết bị chưa ghi bổ sung Phiếu nhập kho / Phiếu xuất kho"
+            >
+              Chưa có PNK/PXK
+            </button>
+          </div>
+        )}
 
         {/* Removable Active Filter Chips Summary (always visible on mobile & desktop) */}
         {hasAnyFilter && (

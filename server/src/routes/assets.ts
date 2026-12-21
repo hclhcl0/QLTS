@@ -438,6 +438,44 @@ export function sortAssetsMultiLevel(
   });
 }
 
+/** Builds optional CNTT device-category and missing-metadata Prisma filters shared by assets list & exports. */
+export function buildCnttPresetFilters(query: Record<string, any>): any[] {
+  const filters: any[] = [];
+  const cnttType = typeof query?.cnttType === 'string' ? query.cnttType.trim().toUpperCase() : '';
+
+  const containsAny = (keywords: string[]) => ({
+    OR: keywords.map((kw) => ({ name: { contains: kw, mode: 'insensitive' as const } })),
+  });
+
+  if (cnttType === 'PC') {
+    filters.push({
+      AND: [
+        containsAny(['máy vi tính', 'máy tính', 'workstation', 'máy trạm', 'all in one', 'khối cpu', 'mini pc']),
+        { NOT: containsAny(['laptop', 'notebook', 'macbook']) },
+      ],
+    });
+  } else if (cnttType === 'LAPTOP') {
+    filters.push(containsAny(['laptop', 'notebook', 'macbook']));
+  } else if (cnttType === 'PRINTER') {
+    filters.push(containsAny(['máy in', 'máy scan', 'photocopy', 'in laser', 'in phun', 'mực in']));
+  } else if (cnttType === 'NETWORK') {
+    filters.push(containsAny(['switch', 'router', 'wifi', 'access point', 'server', 'máy chủ', 'firewall', 'tủ rack', 'ups', 'lưu điện', 'camera', 'nvr', 'thiết bị mạng']));
+  }
+
+  if (query?.missingSpecs === '1' || query?.missingSpecs === 'true') {
+    filters.push({ OR: [{ hardwareSpecs: null }, { hardwareSpecs: '' }] });
+  }
+  if (query?.missingVoucher === '1' || query?.missingVoucher === 'true') {
+    filters.push({
+      AND: [
+        { OR: [{ receiptVoucherCode: null }, { receiptVoucherCode: '' }] },
+        { OR: [{ issueVoucherCode: null }, { issueVoucherCode: '' }] },
+      ],
+    });
+  }
+  return filters;
+}
+
 router.get('/', requireAuth, async (req: any, res) => {
   const {
     search,
@@ -487,6 +525,7 @@ router.get('/', requireAuth, async (req: any, res) => {
     const parts = assetGroup.split(',').map((s) => s.trim()).filter(Boolean);
     andFilters.push({ assetGroup: parts.length > 1 ? { in: parts } : parts[0] });
   }
+  andFilters.push(...buildCnttPresetFilters(req.query));
 
   // Strict Role-based access control
   if (req.user) {

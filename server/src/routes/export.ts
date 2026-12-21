@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { requireAuth } from '../middleware/auth';
 import ExcelJS from 'exceljs';
-import { buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
+import { buildCnttPresetFilters, buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
 import { buildFloorPrismaCondition, buildRoomPrismaCondition } from '../utils/floorUtils';
 import { combineAssetSpecsText } from '../utils/hardwareSpecs';
 import { formatStockVoucherSummary } from '../utils/stockVoucher';
@@ -74,6 +74,7 @@ router.get('/assets', requireAuth, async (req: any, res) => {
       const parts = status.split(',').map((s) => s.trim()).filter(Boolean);
       andFilters.push({ status: parts.length > 1 ? { in: parts } : parts[0] });
     }
+    andFilters.push(...buildCnttPresetFilters(req.query));
 
     if (req.user) {
       if (req.user.role === 'MANAGER_CNTT') andFilters.push({ managingUnit: 'CNTT' });
@@ -287,6 +288,7 @@ router.get('/c53-hd', requireAuth, async (req: any, res) => {
     if (search && typeof search === 'string' && search.trim()) {
       andFilters.push(...buildSmartAssetSearch(search));
     }
+    andFilters.push(...buildCnttPresetFilters(req.query));
 
     if (req.user) {
       if (req.user.role === 'MANAGER_CNTT') andFilters.push({ managingUnit: 'CNTT' });
