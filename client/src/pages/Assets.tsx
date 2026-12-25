@@ -32,6 +32,7 @@ import {
   Wrench,
   ClipboardCheck,
   Cpu,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { Asset, Department, AssetCategory, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GROUP_META } from '../types';
 import {
@@ -705,6 +706,16 @@ export default function Assets() {
               <span className="hidden md:inline">Kiểm kê CNTT</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => navigate('/new-assets-report')}
+            title="Thống kê & Báo cáo Tài sản mới (Phiếu nhập/xuất kho C30/C31)"
+            className="flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:py-2 rounded-md border border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+            <span className="hidden md:inline">Báo cáo TS mới</span>
+          </button>
 
           {canManage && (
             <button

@@ -1,7 +1,11 @@
-import { Router } from 'express';
+import { Request, Response, NextFunction, Router } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { requireAuth, requireRoles, canAccessAssetRecord } from '../middleware/auth';
 import QRCode from 'qrcode';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { syncCnttRecords } from '../syncCnttData';
 import {
@@ -11,11 +15,279 @@ import {
   normalizeFloorLabel,
 } from '../utils/floorUtils';
 import { combineAssetSpecsText, serializeHardwareSpecs } from '../utils/hardwareSpecs';
-import { normalizeVoucherText, parseVoucherDate } from '../utils/stockVoucher';
+import {
+  formatStockVoucherSummary,
+  normalizeVoucherText,
+  parseOptionalVoucherInt,
+  parseVoucherAttachments,
+  parseVoucherDate,
+  serializeVoucherAttachments,
+} from '../utils/stockVoucher';
 
 const router = Router();
 const prisma = new PrismaClient();
 const viCollator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
+
+const voucherUploadDir = path.join(
+  process.env.UPLOADS_DIR || path.join(__dirname, '../../uploads'),
+  'vouchers'
+);
+try {
+  fs.mkdirSync(voucherUploadDir, { recursive: true });
+} catch {}
+
+const ALLOWED_VOUCHER_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+]);
+const ALLOWED_VOUCHER_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf']);
+
+function decodeUploadedFilename(rawName?: string): string {
+  const fallback = 'phieu-kho';
+  if (!rawName) return fallback;
+  try {
+    const decoded = Buffer.from(rawName, 'latin1').toString('utf8');
+    if (decoded && !decoded.includes('\uFFFD') && decoded !== rawName && /[À-ỹ]/.test(decoded)) {
+      return decoded;
+    }
+  } catch {}
+  return rawName;
+}
+
+const voucherUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      try {
+        fs.mkdirSync(voucherUploadDir, { recursive: true });
+      } catch {}
+      cb(null, voucherUploadDir);
+    },
+    filename: (_req, file, cb) => {
+      const rawExt = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = ALLOWED_VOUCHER_EXT.has(rawExt) ? rawExt : '.pdf';
+      cb(null, `voucher-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${safeExt}`);
+    },
+  }),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 5,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mimeOk = ALLOWED_VOUCHER_MIME.has(file.mimetype);
+    const extOk = ext === '' || ALLOWED_VOUCHER_EXT.has(ext);
+    if (mimeOk && extOk) {
+      cb(null, true);
+    } else {
+      cb(new Error('Chỉ hỗ trợ tệp PDF hoặc ảnh chụp (JPG, PNG, WEBP, GIF).'));
+    }
+  },
+});
+
+function handleVoucherUpload(req: Request, res: Response, next: NextFunction) {
+  voucherUpload.array('files', 5)(req, res, (err: any) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ error: 'Mỗi tệp phiếu kho tải lên không được vượt quá 10MB.' });
+      }
+      if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return res.status(400).json({ error: 'Mỗi lần chỉ được tải lên tối đa 5 tệp phiếu kho.' });
+      }
+      return res.status(400).json({ error: `Lỗi tải tệp lên: ${err.message}` });
+    }
+    return res.status(400).json({ error: err?.message || 'Tệp đính kèm không hợp lệ.' });
+  });
+}
+
+const VOUCHER_TEXT_FIELDS = [
+  'receiptVoucherCode',
+  'supplierName',
+  'delivererName',
+  'delivererUnit',
+  'receiptBasis',
+  'receiptWarehouse',
+  'receiptWarehouseLocation',
+  'receiptAttachedDocs',
+  'issueVoucherCode',
+  'warehouseKeeper',
+  'receiverName',
+  'receiverUnit',
+  'issueReason',
+  'issueWarehouse',
+  'issueWarehouseLocation',
+  'issueAttachedDocs',
+  'unitOfMeasure',
+  'voucherCreatorName',
+  'chiefAccountantName',
+  'directorName',
+] as const;
+
+const VOUCHER_DATE_FIELDS = ['receiptDate', 'issueDate'] as const;
+const VOUCHER_INT_FIELDS = ['receiptDocQty', 'issueDocQty'] as const;
+const VOUCHER_ATTACHMENT_FIELDS = ['receiptAttachments', 'issueAttachments'] as const;
+
+/** Extracts normalized C30-HD / C31-HD voucher fields for Asset create or update. */
+function buildVoucherDataFromBody(body: Record<string, any>, isCreate: boolean, actorName?: string): Record<string, any> {
+  const result: Record<string, any> = {};
+
+  for (const field of VOUCHER_TEXT_FIELDS) {
+    if (isCreate || body[field] !== undefined) {
+      const normalized = normalizeVoucherText(body[field]);
+      result[field] = field === 'unitOfMeasure' ? normalized || 'Cái' : normalized;
+    }
+  }
+  for (const field of VOUCHER_DATE_FIELDS) {
+    if (isCreate || body[field] !== undefined) {
+      result[field] = parseVoucherDate(body[field]);
+    }
+  }
+  for (const field of VOUCHER_INT_FIELDS) {
+    if (isCreate || body[field] !== undefined) {
+      result[field] = parseOptionalVoucherInt(body[field]);
+    }
+  }
+  for (const field of VOUCHER_ATTACHMENT_FIELDS) {
+    if (isCreate || body[field] !== undefined) {
+      result[field] = serializeVoucherAttachments(body[field]);
+    }
+  }
+
+  const hasExplicitNewFlag = body.isNewAsset !== undefined;
+  const hasAnyVoucherProvided = Boolean(
+    result.receiptVoucherCode ||
+      result.issueVoucherCode ||
+      result.delivererName ||
+      result.receiverName
+  );
+  if (isCreate) {
+    result.isNewAsset = hasExplicitNewFlag ? Boolean(body.isNewAsset) : true;
+    const now = new Date();
+    if (body.confirmIssueNow === true) {
+      result.warehouseStatus = 'DA_XUAT_KHO';
+      result.receiptConfirmedAt = now;
+      result.receiptConfirmedBy = actorName || null;
+      result.issueConfirmedAt = now;
+      result.issueConfirmedBy = actorName || null;
+    } else if (body.confirmImportNow === true) {
+      result.warehouseStatus = 'DA_NHAP_KHO';
+      result.receiptConfirmedAt = now;
+      result.receiptConfirmedBy = actorName || null;
+    } else {
+      result.warehouseStatus = normalizeVoucherText(body.warehouseStatus) || 'CHO_KY_GIAY';
+    }
+  } else {
+    if (hasExplicitNewFlag) {
+      result.isNewAsset = Boolean(body.isNewAsset);
+    } else if (hasAnyVoucherProvided) {
+      result.isNewAsset = true;
+    }
+    if (body.warehouseStatus !== undefined) {
+      result.warehouseStatus = normalizeVoucherText(body.warehouseStatus) || 'CHO_KY_GIAY';
+    }
+  }
+
+  return result;
+}
+
+/** Builds Prisma where clause for the New Assets & Stock Vouchers Report (shared with Excel export). */
+export function buildNewAssetsReportWhere(query: Record<string, any>, user: any): any {
+  const andFilters: any[] = [
+    {
+      OR: [
+        { isNewAsset: true },
+        { receiptVoucherCode: { not: null } },
+        { issueVoucherCode: { not: null } },
+        { receiptAttachments: { not: null } },
+        { issueAttachments: { not: null } },
+        { status: 'CHO_PHAN_BO' },
+      ],
+    },
+  ];
+
+  const { managingUnit, departmentId, year, fromDate, toDate, search } = query;
+
+  if (managingUnit && typeof managingUnit === 'string' && managingUnit !== 'ALL') {
+    andFilters.push({ managingUnit: managingUnit.trim() });
+  }
+  if (departmentId && !isNaN(parseInt(String(departmentId), 10))) {
+    andFilters.push({ departmentId: parseInt(String(departmentId), 10) });
+  }
+  if (year && !isNaN(parseInt(String(year), 10))) {
+    const yr = parseInt(String(year), 10);
+    const startOfYear = new Date(Date.UTC(yr, 0, 1));
+    const endOfYear = new Date(Date.UTC(yr + 1, 0, 1));
+    andFilters.push({
+      OR: [
+        { yearInUse: yr },
+        { receiptDate: { gte: startOfYear, lt: endOfYear } },
+        { issueDate: { gte: startOfYear, lt: endOfYear } },
+      ],
+    });
+  }
+  const parsedFrom = parseVoucherDate(fromDate);
+  const parsedTo = parseVoucherDate(toDate);
+  if (parsedFrom || parsedTo) {
+    const endInclusive = parsedTo
+      ? new Date(parsedTo.getTime() + 24 * 60 * 60 * 1000 - 1)
+      : undefined;
+    const dateRange: any = {
+      ...(parsedFrom ? { gte: parsedFrom } : {}),
+      ...(endInclusive ? { lte: endInclusive } : {}),
+    };
+    andFilters.push({
+      OR: [
+        { receiptDate: dateRange },
+        { issueDate: dateRange },
+        { createdAt: dateRange },
+      ],
+    });
+  }
+  if (search && typeof search === 'string' && search.trim()) {
+    andFilters.push(...buildSmartAssetSearch(search));
+  }
+
+  if (user) {
+    if (user.role === 'MANAGER_CNTT') andFilters.push({ managingUnit: 'CNTT' });
+    else if (user.role === 'MANAGER_DUOC') andFilters.push({ managingUnit: 'DUOC' });
+    else if (user.role === 'MANAGER_TCHC') andFilters.push({ managingUnit: 'TCHC' });
+    else if (user.role === 'DEPARTMENT' && user.departmentId) {
+      andFilters.push({ departmentId: user.departmentId });
+    }
+  }
+
+  return { AND: andFilters };
+}
+
+/** Applies voucherState filter cleanly using paper-signing confirmation status & voucher codes. */
+export function filterNewAssetsByVoucherState<T extends Record<string, any>>(
+  rows: T[],
+  voucherState?: unknown
+): T[] {
+  const state = typeof voucherState === 'string' ? voucherState.trim().toUpperCase() : '';
+  if (!state || state === 'ALL') return rows;
+
+  return rows.filter((a) => {
+    const hasRecCode = Boolean(a.receiptVoucherCode?.trim());
+    const hasIssCode = Boolean(a.issueVoucherCode?.trim());
+    const isImported = Boolean(a.receiptConfirmedAt);
+    const isIssued = Boolean(a.issueConfirmedAt);
+
+    if (state === 'CHO_KY_GIAY') return !isImported && !isIssued;
+    if (state === 'DA_NHAP_KHO') return isImported;
+    if (state === 'DA_XUAT_KHO') return isIssued;
+    if (state === 'FULL') return isImported && isIssued;
+    if (state === 'HAS_RECEIPT') return hasRecCode || isImported;
+    if (state === 'HAS_ISSUE') return hasIssCode || isIssued;
+    if (state === 'MISSING_RECEIPT') return !hasRecCode && !isImported;
+    if (state === 'MISSING_ISSUE') return !hasIssCode && !isIssued;
+    if (state === 'CHO_PHAN_BO') return a.status === 'CHO_PHAN_BO';
+    return true;
+  });
+}
 
 const FLOOR_ORDER_MAP: Record<string, number> = {
   'Tầng Hầm': 1,
@@ -247,9 +519,16 @@ export function buildSmartAssetSearch(rawSearch: string): any[] {
       { hardwareSpecs: { contains: tok, mode: 'insensitive' } },
       { receiptVoucherCode: { contains: tok, mode: 'insensitive' } },
       { supplierName: { contains: tok, mode: 'insensitive' } },
+      { delivererName: { contains: tok, mode: 'insensitive' } },
+      { delivererUnit: { contains: tok, mode: 'insensitive' } },
+      { receiptBasis: { contains: tok, mode: 'insensitive' } },
+      { receiptWarehouse: { contains: tok, mode: 'insensitive' } },
       { issueVoucherCode: { contains: tok, mode: 'insensitive' } },
       { warehouseKeeper: { contains: tok, mode: 'insensitive' } },
       { receiverName: { contains: tok, mode: 'insensitive' } },
+      { receiverUnit: { contains: tok, mode: 'insensitive' } },
+      { issueReason: { contains: tok, mode: 'insensitive' } },
+      { issueWarehouse: { contains: tok, mode: 'insensitive' } },
       { manufacturer: { contains: tok, mode: 'insensitive' } },
       { countryOfOrigin: { contains: tok, mode: 'insensitive' } },
       { note: { contains: tok, mode: 'insensitive' } },
@@ -759,6 +1038,159 @@ router.get('/', requireAuth, async (req: any, res) => {
   }
 });
 
+// Upload scanned paper stock receipt / issue voucher files (images or PDFs, max 5 files x 10MB)
+router.post(
+  '/upload-voucher-files',
+  requireAuth,
+  requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'),
+  handleVoucherUpload,
+  async (req: any, res) => {
+    const uploadedFiles = (req.files as Express.Multer.File[]) || [];
+    if (uploadedFiles.length === 0) {
+      return res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 tệp phiếu nhập/xuất kho (Ảnh hoặc PDF).' });
+    }
+    const nowIso = new Date().toISOString();
+    const files = uploadedFiles.map((f) => ({
+      url: `/uploads/vouchers/${path.basename(f.path)}`,
+      name: decodeUploadedFilename(f.originalname),
+      mimeType: f.mimetype,
+      size: f.size,
+      uploadedAt: nowIso,
+    }));
+    res.status(201).json({ files });
+  }
+);
+
+// New Assets & Stock Receipt/Issue Statistics Report
+router.get('/new-assets-report', requireAuth, async (req: any, res) => {
+  try {
+    const where = buildNewAssetsReportWhere(req.query, req.user);
+    const rawAssets = await prisma.asset.findMany({
+      where,
+      include: {
+        category: true,
+        department: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+
+    const filteredAssets = filterNewAssetsByVoucherState(rawAssets, req.query.voucherState);
+
+    let totalQty = 0;
+    let totalValue = 0;
+    let pendingSignatureCount = 0;
+    let confirmedReceiptCount = 0;
+    let confirmedIssueCount = 0;
+    let withReceiptCode = 0;
+    let withIssueCode = 0;
+    let fullyDocumented = 0;
+    let pendingDistributionCount = 0;
+
+    const unitMap: Record<
+      string,
+      { unit: string; count: number; qty: number; value: number; withReceipt: number; withIssue: number; confirmedImport: number; confirmedIssue: number }
+    > = {
+      CNTT: { unit: 'CNTT', count: 0, qty: 0, value: 0, withReceipt: 0, withIssue: 0, confirmedImport: 0, confirmedIssue: 0 },
+      DUOC: { unit: 'DUOC', count: 0, qty: 0, value: 0, withReceipt: 0, withIssue: 0, confirmedImport: 0, confirmedIssue: 0 },
+      TCHC: { unit: 'TCHC', count: 0, qty: 0, value: 0, withReceipt: 0, withIssue: 0, confirmedImport: 0, confirmedIssue: 0 },
+    };
+
+    const deptMap = new Map<
+      number,
+      { departmentId: number; departmentCode: string; departmentName: string; count: number; qty: number; value: number; confirmedIssue: number }
+    >();
+    const monthMap = new Map<
+      string,
+      { month: string; receiptCount: number; issueCount: number; assetCount: number; totalValue: number }
+    >();
+
+    for (const a of filteredAssets) {
+      const qty = a.actualQuantity ?? a.bookQuantity ?? 1;
+      const lineTotal = (Number(a.originalPrice) || 0) * qty;
+      const hasRecCode = Boolean(a.receiptVoucherCode?.trim());
+      const hasIssCode = Boolean(a.issueVoucherCode?.trim());
+      const isImported = Boolean(a.receiptConfirmedAt);
+      const isIssued = Boolean(a.issueConfirmedAt);
+
+      totalQty += qty;
+      totalValue += lineTotal;
+      if (!isImported && !isIssued) pendingSignatureCount += 1;
+      if (isImported) confirmedReceiptCount += 1;
+      if (isIssued) confirmedIssueCount += 1;
+      if (hasRecCode) withReceiptCode += 1;
+      if (hasIssCode) withIssueCode += 1;
+      if (isImported && isIssued) fullyDocumented += 1;
+      if (a.status === 'CHO_PHAN_BO') pendingDistributionCount += 1;
+
+      const uKey = a.managingUnit === 'DUOC' || a.managingUnit === 'CNTT' ? a.managingUnit : 'TCHC';
+      const uBucket = unitMap[uKey];
+      uBucket.count += 1;
+      uBucket.qty += qty;
+      uBucket.value += lineTotal;
+      if (hasRecCode) uBucket.withReceipt += 1;
+      if (hasIssCode) uBucket.withIssue += 1;
+      if (isImported) uBucket.confirmedImport += 1;
+      if (isIssued) uBucket.confirmedIssue += 1;
+
+      if (a.departmentId) {
+        const dBucket = deptMap.get(a.departmentId) || {
+          departmentId: a.departmentId,
+          departmentCode: a.department?.code || '',
+          departmentName: a.department?.name || 'Chưa phân bổ',
+          count: 0,
+          qty: 0,
+          value: 0,
+          confirmedIssue: 0,
+        };
+        dBucket.count += 1;
+        dBucket.qty += qty;
+        dBucket.value += lineTotal;
+        if (isIssued) dBucket.confirmedIssue += 1;
+        deptMap.set(a.departmentId, dBucket);
+      }
+
+      const refDate = a.receiptConfirmedAt || a.receiptDate || a.issueConfirmedAt || a.issueDate || a.createdAt;
+      const monthKey = refDate ? new Date(refDate).toISOString().slice(0, 7) : 'Khác';
+      const mBucket = monthMap.get(monthKey) || {
+        month: monthKey,
+        receiptCount: 0,
+        issueCount: 0,
+        assetCount: 0,
+        totalValue: 0,
+      };
+      mBucket.assetCount += 1;
+      mBucket.totalValue += lineTotal;
+      if (isImported || hasRecCode) mBucket.receiptCount += 1;
+      if (isIssued || hasIssCode) mBucket.issueCount += 1;
+      monthMap.set(monthKey, mBucket);
+    }
+
+    res.json({
+      summary: {
+        totalAssets: filteredAssets.length,
+        totalQty,
+        totalValue,
+        pendingSignatureCount,
+        confirmedReceiptCount,
+        confirmedIssueCount,
+        withReceiptCode,
+        withIssueCode,
+        fullyDocumented,
+        missingReceiptCount: filteredAssets.length - confirmedReceiptCount,
+        missingIssueCount: filteredAssets.length - confirmedIssueCount,
+        pendingDistributionCount,
+      },
+      byUnit: Object.values(unitMap),
+      byDepartment: Array.from(deptMap.values()).sort((a, b) => b.value - a.value || b.count - a.count),
+      byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
+      assets: filteredAssets,
+    });
+  } catch (error) {
+    console.error('Error building new assets report:', error);
+    res.status(500).json({ error: 'Lỗi tải thống kê báo cáo tài sản mới' });
+  }
+});
+
 router.get('/:id', requireAuth, async (req: any, res) => {
   try {
     const rawParam = req.params.id;
@@ -795,8 +1227,6 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
       source, fundingSource, decisionNumber, note,
-      receiptVoucherCode, receiptDate, supplierName,
-      issueVoucherCode, issueDate, warehouseKeeper, receiverName
     } = req.body;
 
     let finalManagingUnit = managingUnit || 'TCHC';
@@ -805,6 +1235,9 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       else if (req.user.role === 'MANAGER_DUOC') finalManagingUnit = 'DUOC';
       else if (req.user.role === 'MANAGER_TCHC') finalManagingUnit = 'TCHC';
     }
+
+    const parsedBookQty = parseInt(bookQuantity) || 1;
+    const parsedActualQty = actualQuantity !== undefined && actualQuantity !== '' ? parseInt(actualQuantity) || parsedBookQty : parsedBookQty;
 
     const data: any = {
       assetCode: (assetCode || '').trim(),
@@ -828,19 +1261,13 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       floor: normalizeFloorLabel(floor) ?? inferFloorFromLocationDetail(locationDetail),
       buildingAsset: parseInt(buildingAsset) || 0,
       assetGroup: assetGroup || null,
-      bookQuantity: parseInt(bookQuantity) || 1,
-      actualQuantity: parseInt(actualQuantity) || 1,
-      quantityDifference: parseInt(quantityDifference) || 0,
+      bookQuantity: parsedBookQty,
+      actualQuantity: parsedActualQty,
+      quantityDifference: parseInt(quantityDifference) || (parsedActualQty - parsedBookQty),
       source: source || null,
       fundingSource: fundingSource || 'Nguồn ngân sách nhà nước cấp',
       decisionNumber: decisionNumber || null,
-      receiptVoucherCode: normalizeVoucherText(receiptVoucherCode),
-      receiptDate: parseVoucherDate(receiptDate),
-      supplierName: normalizeVoucherText(supplierName),
-      issueVoucherCode: normalizeVoucherText(issueVoucherCode),
-      issueDate: parseVoucherDate(issueDate),
-      warehouseKeeper: normalizeVoucherText(warehouseKeeper),
-      receiverName: normalizeVoucherText(receiverName),
+      ...buildVoucherDataFromBody(req.body, true, req.user?.fullName || req.user?.username),
       note: note || null,
       qrCode: uuidv4()
     };
@@ -881,11 +1308,11 @@ router.put('/:id', requireAuth, async (req: any, res) => {
       manufacturer, countryOfOrigin, specifications, hardwareSpecs, status, managingUnit,
       floor, buildingAsset, assetGroup, bookQuantity, actualQuantity, quantityDifference,
       source, fundingSource, decisionNumber, note,
-      receiptVoucherCode, receiptDate, supplierName,
-      issueVoucherCode, issueDate, warehouseKeeper, receiverName
     } = req.body;
 
-    const data: any = {};
+    const data: any = {
+      ...buildVoucherDataFromBody(req.body, false, req.user?.fullName || req.user?.username),
+    };
     if (assetCode !== undefined) data.assetCode = assetCode.trim();
     if (oldAssetCode !== undefined) data.oldAssetCode = oldAssetCode ? oldAssetCode.trim() : null;
     if (name !== undefined) data.name = name.trim();
@@ -912,13 +1339,6 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     if (source !== undefined) data.source = source;
     if (fundingSource !== undefined) data.fundingSource = fundingSource;
     if (decisionNumber !== undefined) data.decisionNumber = decisionNumber;
-    if (receiptVoucherCode !== undefined) data.receiptVoucherCode = normalizeVoucherText(receiptVoucherCode);
-    if (receiptDate !== undefined) data.receiptDate = parseVoucherDate(receiptDate);
-    if (supplierName !== undefined) data.supplierName = normalizeVoucherText(supplierName);
-    if (issueVoucherCode !== undefined) data.issueVoucherCode = normalizeVoucherText(issueVoucherCode);
-    if (issueDate !== undefined) data.issueDate = parseVoucherDate(issueDate);
-    if (warehouseKeeper !== undefined) data.warehouseKeeper = normalizeVoucherText(warehouseKeeper);
-    if (receiverName !== undefined) data.receiverName = normalizeVoucherText(receiverName);
     if (note !== undefined) data.note = note;
 
     if (req.user) {
@@ -938,6 +1358,84 @@ router.put('/:id', requireAuth, async (req: any, res) => {
     res.status(400).json({ error: 'Lỗi khi cập nhật tài sản' });
   }
 });
+
+// Confirm official stock import (C30-HD) or official stock issue (C31-HD) after paper signatures are complete
+router.post(
+  '/:id/confirm-warehouse',
+  requireAuth,
+  requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'),
+  async (req: any, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) return res.status(400).json({ error: 'ID tài sản không hợp lệ.' });
+
+      const existing = await prisma.asset.findUnique({ where: { id } });
+      if (!existing) return res.status(404).json({ error: 'Không tìm thấy tài sản.' });
+      if (!canAccessAssetRecord(req.user, existing)) {
+        return res.status(403).json({ error: 'Bạn không có quyền xác nhận tài sản ngoài phạm vi quản lý.' });
+      }
+
+      const rawAction = String(req.body?.action || 'IMPORT').trim().toUpperCase();
+      const actorName = req.user?.fullName || req.user?.username || 'Hệ thống';
+      const now = new Date();
+      const updateData: any = { isNewAsset: true };
+
+      if (req.body?.receiptVoucherCode !== undefined) {
+        updateData.receiptVoucherCode = normalizeVoucherText(req.body.receiptVoucherCode);
+      }
+      if (req.body?.receiptDate !== undefined) {
+        updateData.receiptDate = parseVoucherDate(req.body.receiptDate);
+      }
+      if (req.body?.issueVoucherCode !== undefined) {
+        updateData.issueVoucherCode = normalizeVoucherText(req.body.issueVoucherCode);
+      }
+      if (req.body?.issueDate !== undefined) {
+        updateData.issueDate = parseVoucherDate(req.body.issueDate);
+      }
+
+      if (rawAction === 'IMPORT') {
+        updateData.receiptConfirmedAt = now;
+        updateData.receiptConfirmedBy = actorName;
+        if (!updateData.receiptDate && !existing.receiptDate) {
+          updateData.receiptDate = now;
+        }
+        updateData.warehouseStatus = existing.issueConfirmedAt ? 'DA_XUAT_KHO' : 'DA_NHAP_KHO';
+      } else if (rawAction === 'ISSUE') {
+        updateData.issueConfirmedAt = now;
+        updateData.issueConfirmedBy = actorName;
+        if (!existing.receiptConfirmedAt) {
+          updateData.receiptConfirmedAt = now;
+          updateData.receiptConfirmedBy = actorName;
+        }
+        if (!updateData.issueDate && !existing.issueDate) {
+          updateData.issueDate = now;
+        }
+        updateData.warehouseStatus = 'DA_XUAT_KHO';
+        if (existing.status === 'CHO_PHAN_BO') {
+          updateData.status = 'DANG_SU_DUNG';
+        }
+      } else if (rawAction === 'RESET') {
+        updateData.warehouseStatus = 'CHO_KY_GIAY';
+        updateData.receiptConfirmedAt = null;
+        updateData.receiptConfirmedBy = null;
+        updateData.issueConfirmedAt = null;
+        updateData.issueConfirmedBy = null;
+      } else {
+        return res.status(400).json({ error: 'Hành động xác nhận không hợp lệ (IMPORT | ISSUE | RESET).' });
+      }
+
+      const updated = await prisma.asset.update({
+        where: { id: existing.id },
+        data: updateData,
+        include: { category: true, department: true },
+      });
+      res.json(updated);
+    } catch (error) {
+      console.error('Confirm warehouse error:', error);
+      res.status(500).json({ error: 'Lỗi xác nhận nhập/xuất kho chính thức' });
+    }
+  }
+);
 
 router.delete('/:id', requireAuth, async (req: any, res) => {
   try {

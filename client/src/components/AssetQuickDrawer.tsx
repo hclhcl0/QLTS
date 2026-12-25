@@ -95,17 +95,7 @@ export default function AssetQuickDrawer({
     setVoucherDraft(extractStockVoucherValues(asset));
     setEditingHw(false);
     setHwDraft(parseHardwareSpecs(asset?.hardwareSpecs));
-  }, [
-    asset?.id,
-    asset?.hardwareSpecs,
-    asset?.receiptVoucherCode,
-    asset?.receiptDate,
-    asset?.supplierName,
-    asset?.issueVoucherCode,
-    asset?.issueDate,
-    asset?.warehouseKeeper,
-    asset?.receiverName,
-  ]);
+  }, [asset]);
 
   const handleSaveHw = async () => {
     if (!asset || !canManage) return;
@@ -134,6 +124,7 @@ export default function AssetQuickDrawer({
       setEditingVouchers(false);
       queryClient.invalidateQueries({ queryKey: ['asset', asset.id] });
       queryClient.invalidateQueries({ queryKey: ['assets'] });
+      queryClient.invalidateQueries({ queryKey: ['new-assets-report'] });
     } catch (err: any) {
       toast.error(err.message || 'Không thể lưu phiếu nhập/xuất kho');
     } finally {
@@ -273,6 +264,7 @@ export default function AssetQuickDrawer({
                       onChange={(e) => handleQuickStatusChange(e.target.value)}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 outline-none focus:border-blue-600 cursor-pointer disabled:opacity-60"
                     >
+                      <option value="CHO_PHAN_BO">Chờ phân bổ</option>
                       <option value="DANG_SU_DUNG">Đang sử dụng</option>
                       <option value="BAO_TRI">Đang bảo trì</option>
                       <option value="HONG">Đang hỏng</option>
@@ -406,6 +398,7 @@ export default function AssetQuickDrawer({
                       values={voucherDraft}
                       onChange={setVoucherDraft}
                       compact
+                      departmentName={asset.department?.name}
                     />
                     <div className="flex justify-end">
                       <button
@@ -424,7 +417,7 @@ export default function AssetQuickDrawer({
                     </div>
                   </div>
                 ) : (
-                  <StockVoucherDisplayGrid asset={asset} />
+                  <StockVoucherDisplayGrid asset={asset} assetId={asset.id} canManage={canManage} compact />
                 )}
               </div>
 
@@ -513,13 +506,13 @@ export default function AssetQuickDrawer({
 
         {/* Drawer Sticky Footer */}
         {asset && (
-          <div className="px-5 py-3.5 border-t border-slate-200/80 bg-white flex flex-wrap items-center gap-2 shrink-0">
+          <div className="px-4 py-3 border-t border-slate-200/80 bg-white grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate(`/assets/${asset.id}`)}
-              className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white rounded-md text-xs font-medium transition cursor-pointer"
+              className="sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               <span>Hồ sơ đầy đủ</span>
             </button>
 
@@ -527,10 +520,10 @@ export default function AssetQuickDrawer({
               <button
                 type="button"
                 onClick={() => onNavigate(`/assets/${asset.id}/edit`)}
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md text-xs font-medium transition cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
               >
-                <Edit className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa</span>
+                <Edit className="w-3.5 h-3.5 shrink-0" />
+                <span>Sửa</span>
               </button>
             )}
 
@@ -538,9 +531,9 @@ export default function AssetQuickDrawer({
               type="button"
               onClick={() => onNavigate(`/maintenance?assetId=${asset.id}`)}
               title="Lập phiếu báo hỏng"
-              className="flex items-center justify-center gap-1 px-3 py-2.5 border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-amber-800 rounded-md text-xs font-medium transition cursor-pointer"
+              className="flex items-center justify-center gap-1 px-2.5 py-2 border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-amber-800 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
             >
-              <Wrench className="w-3.5 h-3.5" />
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
               <span>Báo hỏng</span>
             </button>
 
@@ -548,9 +541,9 @@ export default function AssetQuickDrawer({
               type="button"
               onClick={() => onNavigate(`/transfers?assetId=${asset.id}`)}
               title="Điều chuyển thiết bị"
-              className="flex items-center justify-center gap-1 px-3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md text-xs font-medium transition cursor-pointer"
+              className="flex items-center justify-center gap-1 px-2.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
               <span>Điều chuyển</span>
             </button>
           </div>

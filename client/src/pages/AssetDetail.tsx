@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Edit, Download, Printer, QrCode, Wrench, ArrowRightLeft, Award, TrendingDown, CheckCircle2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiGet } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import { TCHC_GROUP_META } from '../types';
 import StatusBadge from '../components/ui/StatusBadge';
 import HardwareSpecsGrid from '../components/HardwareSpecsGrid';
@@ -10,6 +11,10 @@ import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareS
 import { hasStockVoucherInfo } from '../utils/stockVoucher';
 
 export default function AssetDetail() {
+  const { user } = useAuth();
+  const canManage = ['ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'].includes(
+    user?.role || ''
+  );
   const params = useParams();
   const identifier = params.id || params.assetCode;
   const navigate = useNavigate();
@@ -264,9 +269,12 @@ export default function AssetDetail() {
                       <div className="font-medium text-slate-800">{asset.manufacturer || '-'} {asset.countryOfOrigin ? `(${asset.countryOfOrigin})` : ''}</div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">Nguyên giá (VND)</div>
+                      <div className="text-xs text-slate-500">Nguyên giá &amp; Số lượng</div>
                       <div className="font-bold text-blue-600">
                         {asset.originalPrice ? Number(asset.originalPrice).toLocaleString('vi-VN') + ' đ' : 'Chưa có giá'}
+                        <span className="ml-2 text-xs font-medium text-slate-600">
+                          × {asset.actualQuantity ?? asset.bookQuantity ?? 1} {asset.unitOfMeasure || 'Cái'}
+                        </span>
                       </div>
                     </div>
                     <div>
@@ -312,7 +320,12 @@ export default function AssetDetail() {
                     </button>
                   </div>
                   <div className="p-3 bg-emerald-50/35 border border-emerald-200/70 rounded-xl">
-                    <StockVoucherDisplayGrid asset={asset} />
+                    <StockVoucherDisplayGrid
+                      asset={asset}
+                      assetId={asset.id}
+                      canManage={canManage}
+                      onConfirmed={(updated) => setAsset(updated)}
+                    />
                   </div>
                 </div>
               </div>

@@ -1,11 +1,22 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth } from '../middleware/auth';
+import { canAccessAssetRecord, requireAuth } from '../middleware/auth';
 import ExcelJS from 'exceljs';
-import { buildCnttPresetFilters, buildSmartAssetSearch, sortAssetsMultiLevel } from './assets';
+import {
+  buildCnttPresetFilters,
+  buildNewAssetsReportWhere,
+  buildSmartAssetSearch,
+  filterNewAssetsByVoucherState,
+  sortAssetsMultiLevel,
+} from './assets';
 import { buildFloorPrismaCondition, buildRoomPrismaCondition } from '../utils/floorUtils';
 import { combineAssetSpecsText } from '../utils/hardwareSpecs';
-import { formatStockVoucherSummary } from '../utils/stockVoucher';
+import {
+  formatStockVoucherSummary,
+  formatVoucherDateVi,
+  numberToVietnameseWords,
+  parseVoucherDate,
+} from '../utils/stockVoucher';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -1253,6 +1264,616 @@ router.get('/calibrations', requireAuth, async (req: any, res) => {
   } catch (error) {
     console.error('Export Calibration error:', error);
     res.status(500).json({ error: 'Error exporting calibration Excel sheet' });
+  }
+});
+
+const VOUCHER_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF334155' } },
+  left: { style: 'thin', color: { argb: 'FF334155' } },
+  bottom: { style: 'thin', color: { argb: 'FF334155' } },
+  right: { style: 'thin', color: { argb: 'FF334155' } },
+};
+
+const UNIT_LABELS_EXPORT: Record<string, string> = {
+  CNTT: 'Tổ CNTT (Công nghệ thông tin)',
+  DUOC: 'Khoa Dược (Trang thiết bị Y tế)',
+  TCHC: 'Phòng Tổ chức Hành chính (Nội thất / Cơ điện / Khác)',
+};
+
+function formatVietnameseDateLine(dateValue?: Date | string | null): string {
+  const parsed = parseVoucherDate(dateValue);
+  if (!parsed) return 'Ngày ...... tháng ...... năm ......';
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const yyyy = parsed.getFullYear();
+  return `Ngày ${dd} tháng ${mm} năm ${yyyy}`;
+}
+
+/** Populates a single worksheet matching CDC Da Nang Mau so C30-HD (receipt) or C31-HD (issue). */
+function populateOfficialVoucherSheet(
+  ws: ExcelJS.Worksheet,
+  asset: any,
+  voucherType: 'C30' | 'C31'
+): void {
+  const isReceipt = voucherType === 'C30';
+  const lastCol = isReceipt ? 8 : 7;
+  const lastColLetter = isReceipt ? 'H' : 'G';
+  const rightHeaderStart = isReceipt ? 'E' : 'D';
+
+  ws.pageSetup = {
+    paperSize: 9,
+    orientation: 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 1,
+    margins: { left: 0.45, right: 0.45, top: 0.5, bottom: 0.5, header: 0.25, footer: 0.25 },
+  };
+
+  ws.columns = isReceipt
+    ? [
+        { width: 7 },
+        { width: 42 },
+        { width: 15 },
+        { width: 10 },
+        { width: 12 },
+        { width: 12 },
+        { width: 15 },
+        { width: 16 },
+      ]
+    : [
+        { width: 7 },
+        { width: 48 },
+        { width: 11 },
+        { width: 13 },
+        { width: 13 },
+        { width: 15 },
+        { width: 16 },
+      ];
+
+  const baseFont: Partial<ExcelJS.Font> = { name: 'Times New Roman', size: 11 };
+
+  // Row 1-2: Unit & Form code header
+  ws.mergeCells('A1:C1');
+  ws.getCell('A1').value = 'Đơn vị: Trung tâm Kiểm soát bệnh tật TP Đà Nẵng';
+  ws.getCell('A1').font = { ...baseFont, bold: true };
+
+  ws.mergeCells(`${rightHeaderStart}1:${lastColLetter}1`);
+  ws.getCell(`${rightHeaderStart}1`).value = isReceipt ? 'Mẫu số C30 - HD' : 'Mẫu số C31 - HD';
+  ws.getCell(`${rightHeaderStart}1`).font = { ...baseFont, bold: true };
+  ws.getCell(`${rightHeaderStart}1`).alignment = { horizontal: 'center' };
+
+  ws.mergeCells('A2:C2');
+  ws.getCell('A2').value = 'Mã QHNS: 1127644';
+  ws.getCell('A2').font = { ...baseFont, bold: true };
+
+  ws.mergeCells(`${rightHeaderStart}2:${lastColLetter}2`);
+  ws.getCell(`${rightHeaderStart}2`).value = '(Ban hành kèm theo thông tư 107/2017/TT-BTC 24/11/2017)';
+  ws.getCell(`${rightHeaderStart}2`).font = { ...baseFont, italic: true, size: 10 };
+  ws.getCell(`${rightHeaderStart}2`).alignment = { horizontal: 'center' };
+
+  // Row 4-6: Title, date, voucher number
+  const targetDate = isReceipt ? asset.receiptDate : asset.issueDate;
+  const voucherCode = isReceipt ? asset.receiptVoucherCode : asset.issueVoucherCode;
+
+  ws.mergeCells(`A4:${lastColLetter}4`);
+  ws.getCell('A4').value = isReceipt ? 'PHIẾU NHẬP KHO' : 'PHIẾU XUẤT KHO';
+  ws.getCell('A4').font = { name: 'Times New Roman', size: 15, bold: true };
+  ws.getCell('A4').alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(4).height = 24;
+
+  ws.mergeCells(`A5:${lastColLetter}5`);
+  ws.getCell('A5').value = formatVietnameseDateLine(targetDate);
+  ws.getCell('A5').font = { ...baseFont };
+  ws.getCell('A5').alignment = { horizontal: 'center' };
+
+  ws.mergeCells(`A6:${lastColLetter}6`);
+  ws.getCell('A6').value = `Số: ${voucherCode || '................'}`;
+  ws.getCell('A6').font = { ...baseFont, bold: true };
+  ws.getCell('A6').alignment = { horizontal: 'center' };
+
+  // Row 8-10: Participant & warehouse details
+  ws.mergeCells(`A8:${lastColLetter}8`);
+  ws.getCell('A8').value = isReceipt
+    ? `- Họ tên người giao: ${asset.delivererName || '................................'}          Địa chỉ (bộ phận): ${asset.delivererUnit || '........................'}`
+    : `- Họ tên người nhận hàng: ${asset.receiverName || '................................'}          Địa chỉ BP: ${asset.receiverUnit || asset.department?.name || '........................'}`;
+  ws.getCell('A8').font = baseFont;
+  ws.getRow(8).height = 20;
+
+  ws.mergeCells(`A9:${lastColLetter}9`);
+  ws.getCell('A9').value = isReceipt
+    ? `- Theo ${asset.receiptBasis || (asset.supplierName ? `Biên bản bàn giao hàng hoá giữa Trung tâm Kiểm soát bệnh tật TP Đà Nẵng và ${asset.supplierName}` : 'Biên bản bàn giao hàng hoá ................................................')}`
+    : `- Lý do xuất kho: ${asset.issueReason || 'Theo đề nghị của bộ phận sử dụng để phục vụ công tác chuyên môn.'}`;
+  ws.getCell('A9').font = baseFont;
+  ws.getCell('A9').alignment = { wrapText: true, vertical: 'top' };
+  ws.getRow(9).height = 30;
+
+  ws.mergeCells(`A10:${lastColLetter}10`);
+  ws.getCell('A10').value = isReceipt
+    ? `Nhập tại kho: ${asset.receiptWarehouse || '................'}, Địa điểm: ${asset.receiptWarehouseLocation || '118 Lê Đình Lý, Thanh Khê, Đà Nẵng'}`
+    : `- Xuất tại kho: ${asset.issueWarehouse || asset.receiptWarehouse || '................'}          Địa điểm: ${asset.issueWarehouseLocation || asset.receiptWarehouseLocation || '118 Lê Đình Lý, Thanh Khê, Đà Nẵng'}`;
+  ws.getCell('A10').font = baseFont;
+  ws.getRow(10).height = 20;
+
+  // Row 12-14: Table header
+  const colIdx = isReceipt
+    ? { stt: 1, name: 2, code: 3, uom: 4, docQty: 5, actQty: 6, price: 7, total: 8 }
+    : { stt: 1, name: 2, code: null as number | null, uom: 3, docQty: 4, actQty: 5, price: 6, total: 7 };
+
+  const mergeVerticalHeader = (col: number, label: string) => {
+    ws.mergeCells(12, col, 13, col);
+    const c = ws.getCell(12, col);
+    c.value = label;
+    c.font = { ...baseFont, bold: true };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  };
+
+  mergeVerticalHeader(colIdx.stt, 'Số TT');
+  mergeVerticalHeader(colIdx.name, 'Tên, nhãn hiệu, quy cách, phẩm chất');
+  if (colIdx.code) mergeVerticalHeader(colIdx.code, 'Mã số');
+  mergeVerticalHeader(colIdx.uom, 'Đơn vị tính');
+  mergeVerticalHeader(colIdx.price, 'Đơn giá');
+  mergeVerticalHeader(colIdx.total, 'Thành tiền');
+
+  ws.mergeCells(12, colIdx.docQty, 12, colIdx.actQty);
+  const qtyGroupCell = ws.getCell(12, colIdx.docQty);
+  qtyGroupCell.value = 'Số lượng';
+  qtyGroupCell.font = { ...baseFont, bold: true };
+  qtyGroupCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  ws.getCell(13, colIdx.docQty).value = 'Theo chứng từ';
+  ws.getCell(13, colIdx.docQty).font = { ...baseFont, bold: true, size: 10 };
+  ws.getCell(13, colIdx.docQty).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+  ws.getCell(13, colIdx.actQty).value = isReceipt ? 'Thực nhập' : 'Thực Xuất';
+  ws.getCell(13, colIdx.actQty).font = { ...baseFont, bold: true, size: 10 };
+  ws.getCell(13, colIdx.actQty).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+  ws.getRow(12).height = 20;
+  ws.getRow(13).height = 28;
+
+  const colLetters = isReceipt
+    ? ['A', 'B', 'C', 'D', '1', '2', '3', '4']
+    : ['A', 'B', 'D', '1', '2', '3', '4'];
+  colLetters.forEach((lbl, idx) => {
+    const c = ws.getCell(14, idx + 1);
+    c.value = lbl;
+    c.font = { ...baseFont, bold: true, size: 10 };
+    c.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  ws.getRow(14).height = 18;
+
+  // Row 15: Asset line item
+  const specText = combineAssetSpecsText(asset.specifications, asset.hardwareSpecs);
+  const descLines = [
+    `${asset.name || ''}${asset.model ? ` (${asset.model})` : ''}`.trim(),
+    specText || '',
+    asset.serialNumber ? `Serial: ${asset.serialNumber}` : '',
+    asset.manufacturer ? `Hãng/Nước SX: ${asset.manufacturer}` : '',
+    asset.note ? `Ghi chú: ${asset.note}` : '',
+  ].filter(Boolean);
+  const description = descLines.join('\n');
+
+  const actualQty = asset.actualQuantity ?? asset.bookQuantity ?? 1;
+  const docQty = isReceipt
+    ? asset.receiptDocQty ?? asset.bookQuantity ?? actualQty
+    : asset.issueDocQty ?? asset.bookQuantity ?? actualQty;
+  const unitPrice = Number(asset.originalPrice) || 0;
+  const lineTotal = unitPrice * actualQty;
+
+  ws.getCell(15, colIdx.stt).value = 1;
+  ws.getCell(15, colIdx.stt).alignment = { horizontal: 'center', vertical: 'middle' };
+
+  ws.getCell(15, colIdx.name).value = description;
+  ws.getCell(15, colIdx.name).alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
+
+  if (colIdx.code) {
+    ws.getCell(15, colIdx.code).value = asset.assetCode || '';
+    ws.getCell(15, colIdx.code).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  }
+
+  ws.getCell(15, colIdx.uom).value = asset.unitOfMeasure || 'Cái';
+  ws.getCell(15, colIdx.uom).alignment = { horizontal: 'center', vertical: 'middle' };
+
+  ws.getCell(15, colIdx.docQty).value = docQty;
+  ws.getCell(15, colIdx.docQty).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(15, colIdx.docQty).numFmt = '0';
+
+  ws.getCell(15, colIdx.actQty).value = actualQty;
+  ws.getCell(15, colIdx.actQty).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(15, colIdx.actQty).numFmt = '0';
+
+  ws.getCell(15, colIdx.price).value = unitPrice;
+  ws.getCell(15, colIdx.price).alignment = { horizontal: 'right', vertical: 'middle' };
+  ws.getCell(15, colIdx.price).numFmt = '#,##0';
+
+  ws.getCell(15, colIdx.total).value = lineTotal;
+  ws.getCell(15, colIdx.total).alignment = { horizontal: 'right', vertical: 'middle' };
+  ws.getCell(15, colIdx.total).numFmt = '#,##0';
+
+  for (let c = 1; c <= lastCol; c++) {
+    ws.getCell(15, c).font = baseFont;
+  }
+  const estimatedLines = Math.max(4, description.split('\n').reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 46)), 0));
+  ws.getRow(15).height = Math.max(60, Math.min(260, estimatedLines * 15 + 10));
+
+  // Row 16: Total row
+  ws.mergeCells(16, 1, 16, lastCol - 1);
+  ws.getCell(16, 1).value = 'TỔNG CỘNG';
+  ws.getCell(16, 1).font = { ...baseFont, bold: true };
+  ws.getCell(16, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(16, lastCol).value = lineTotal;
+  ws.getCell(16, lastCol).font = { ...baseFont, bold: true };
+  ws.getCell(16, lastCol).alignment = { horizontal: 'right', vertical: 'middle' };
+  ws.getCell(16, lastCol).numFmt = '#,##0';
+  ws.getRow(16).height = 22;
+
+  for (let r = 12; r <= 16; r++) {
+    for (let c = 1; c <= lastCol; c++) {
+      ws.getCell(r, c).border = VOUCHER_BORDER;
+    }
+  }
+
+  // Row 18-19: Amount in words & attached docs
+  const words = numberToVietnameseWords(lineTotal);
+  ws.mergeCells(`A18:${lastColLetter}18`);
+  ws.getCell('A18').value = `Tổng số tiền (${isReceipt ? 'VBC' : 'viết bằng chữ'}): ${words || '................................................'}`;
+  ws.getCell('A18').font = baseFont;
+  ws.getRow(18).height = 20;
+
+  const attachedText = isReceipt ? asset.receiptAttachedDocs : asset.issueAttachedDocs;
+  ws.mergeCells(`A19:${lastColLetter}19`);
+  ws.getCell('A19').value = `Số chứng từ ${isReceipt ? 'gốc ' : ''}kèm theo: ${attachedText || '........................................................................................'}`;
+  ws.getCell('A19').font = baseFont;
+  ws.getRow(19).height = 20;
+
+  // Signature block
+  let sigRow = 21;
+  if (!isReceipt) {
+    ws.mergeCells(21, colIdx.docQty, 21, lastCol);
+    ws.getCell(21, colIdx.docQty).value = formatVietnameseDateLine(targetDate);
+    ws.getCell(21, colIdx.docQty).font = { ...baseFont, italic: true };
+    ws.getCell(21, colIdx.docQty).alignment = { horizontal: 'center' };
+    sigRow = 22;
+  }
+
+  const signers = isReceipt
+    ? [
+        { startCol: 1, endCol: 2, title: 'Người lập', name: asset.voucherCreatorName || '' },
+        { startCol: 3, endCol: 4, title: 'Thủ kho', name: asset.warehouseKeeper || '' },
+        { startCol: 5, endCol: 6, title: 'Kế toán trưởng', name: asset.chiefAccountantName || '' },
+        { startCol: 7, endCol: 8, title: 'Thủ trưởng đơn vị', name: asset.directorName || '' },
+      ]
+    : [
+        { startCol: 1, endCol: 2, title: 'Người lập', name: asset.voucherCreatorName || '' },
+        { startCol: 3, endCol: 3, title: 'Người nhận hàng', name: asset.receiverName || '' },
+        { startCol: 4, endCol: 5, title: 'Thủ kho', name: asset.warehouseKeeper || '' },
+        { startCol: 6, endCol: 6, title: 'Kế toán trưởng', name: asset.chiefAccountantName || '' },
+        { startCol: 7, endCol: 7, title: 'Thủ trưởng đơn vị', name: asset.directorName || '' },
+      ];
+
+  ws.getRow(sigRow).height = 22;
+  ws.getRow(sigRow + 4).height = 22;
+  for (const s of signers) {
+    if (s.endCol > s.startCol) {
+      ws.mergeCells(sigRow, s.startCol, sigRow, s.endCol);
+      ws.mergeCells(sigRow + 4, s.startCol, sigRow + 4, s.endCol);
+    }
+    const titleCell = ws.getCell(sigRow, s.startCol);
+    titleCell.value = s.title;
+    titleCell.font = { ...baseFont, bold: true };
+    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const nameCell = ws.getCell(sigRow + 4, s.startCol);
+    nameCell.value = s.name;
+    nameCell.font = { ...baseFont, bold: true };
+    nameCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  }
+}
+
+// Export official C30-HD (Phiếu nhập kho) or C31-HD (Phiếu xuất kho) Excel for an asset
+router.get('/voucher/:id', requireAuth, async (req: any, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID tài sản không hợp lệ.' });
+
+    const asset = await prisma.asset.findUnique({
+      where: { id },
+      include: { category: true, department: true },
+    });
+    if (!asset) return res.status(404).json({ error: 'Không tìm thấy tài sản.' });
+    if (!canAccessAssetRecord(req.user, asset)) {
+      return res.status(403).json({ error: 'Bạn không có quyền xuất chứng từ tài sản này.' });
+    }
+
+    const rawType = String(req.query.type || 'C30').trim().toUpperCase();
+    const voucherType: 'C30' | 'C31' = rawType === 'C31' || rawType === 'ISSUE' ? 'C31' : 'C30';
+
+    const workbook = new ExcelJS.Workbook();
+    const sheetName = voucherType === 'C30' ? 'PhieuNhapKho_C30HD' : 'PhieuXuatKho_C31HD';
+    const ws = workbook.addWorksheet(sheetName);
+    populateOfficialVoucherSheet(ws, asset, voucherType);
+
+    const safeCode = (asset.assetCode || `TS-${asset.id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filePrefix = voucherType === 'C30' ? 'PhieuNhapKho_C30HD' : 'PhieuXuatKho_C31HD';
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}_${safeCode}.xlsx`);
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error('Export Voucher C30/C31 error:', error);
+    res.status(500).json({ error: 'Lỗi xuất phiếu nhập/xuất kho Excel' });
+  }
+});
+
+// Export comprehensive 2-sheet Excel report for New Assets & Stock Vouchers (C30-HD & C31-HD)
+router.get('/new-assets-report', requireAuth, async (req: any, res) => {
+  try {
+    const where = buildNewAssetsReportWhere(req.query, req.user);
+    const rawAssets = await prisma.asset.findMany({
+      where,
+      include: { category: true, department: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    const assets = filterNewAssetsByVoucherState(rawAssets, req.query.voucherState);
+
+    const workbook = new ExcelJS.Workbook();
+    const summarySheet = workbook.addWorksheet('TongHop_TaiSanMoi');
+    const detailSheet = workbook.addWorksheet('ChiTiet_C30_C31');
+
+    // Sheet 1: Summary & Breakdowns
+    summarySheet.columns = [
+      { width: 38 },
+      { width: 16 },
+      { width: 16 },
+      { width: 22 },
+      { width: 16 },
+      { width: 16 },
+      { width: 18 },
+    ];
+    summarySheet.mergeCells('A1:G1');
+    summarySheet.getCell('A1').value = 'TRUNG TÂM KIỂM SOÁT BỆNH TẬT TP ĐÀ NẴNG — BÁO CÁO TÀI SẢN MỚI & CHỨNG TỪ NHẬP/XUẤT KHO';
+    summarySheet.getCell('A1').font = { name: 'Times New Roman', size: 13, bold: true, color: { argb: 'FF1E3A8A' } };
+    summarySheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+    summarySheet.getRow(1).height = 28;
+
+    summarySheet.mergeCells('A2:G2');
+    summarySheet.getCell('A2').value = `Ngày xuất: ${new Date().toLocaleDateString('vi-VN')} | Người xuất: ${req.user?.fullName || req.user?.username || 'Hệ thống'}`;
+    summarySheet.getCell('A2').font = { name: 'Times New Roman', size: 10, italic: true };
+    summarySheet.getCell('A2').alignment = { horizontal: 'center' };
+
+    let totalQty = 0;
+    let totalValue = 0;
+    let pendingSign = 0;
+    let confirmedImport = 0;
+    let confirmedIssue = 0;
+    let withRecCode = 0;
+    let withIssCode = 0;
+    let fullyDocs = 0;
+
+    const unitStats: Record<string, { label: string; count: number; qty: number; value: number; withRec: number; withIss: number; confirmedImport: number; confirmedIssue: number }> = {
+      CNTT: { label: UNIT_LABELS_EXPORT.CNTT, count: 0, qty: 0, value: 0, withRec: 0, withIss: 0, confirmedImport: 0, confirmedIssue: 0 },
+      DUOC: { label: UNIT_LABELS_EXPORT.DUOC, count: 0, qty: 0, value: 0, withRec: 0, withIss: 0, confirmedImport: 0, confirmedIssue: 0 },
+      TCHC: { label: UNIT_LABELS_EXPORT.TCHC, count: 0, qty: 0, value: 0, withRec: 0, withIss: 0, confirmedImport: 0, confirmedIssue: 0 },
+    };
+    const deptStats = new Map<string, { name: string; count: number; qty: number; value: number; confirmedIss: number }>();
+
+    for (const a of assets) {
+      const qty = a.actualQuantity ?? a.bookQuantity ?? 1;
+      const lineTotal = (Number(a.originalPrice) || 0) * qty;
+      const hasRecCode = Boolean(a.receiptVoucherCode?.trim());
+      const hasIssCode = Boolean(a.issueVoucherCode?.trim());
+      const isImported = Boolean(a.receiptConfirmedAt);
+      const isIssued = Boolean(a.issueConfirmedAt);
+
+      totalQty += qty;
+      totalValue += lineTotal;
+      if (!isImported && !isIssued) pendingSign += 1;
+      if (isImported) confirmedImport += 1;
+      if (isIssued) confirmedIssue += 1;
+      if (hasRecCode) withRecCode += 1;
+      if (hasIssCode) withIssCode += 1;
+      if (isImported && isIssued) fullyDocs += 1;
+
+      const uKey = a.managingUnit === 'CNTT' || a.managingUnit === 'DUOC' ? a.managingUnit : 'TCHC';
+      unitStats[uKey].count += 1;
+      unitStats[uKey].qty += qty;
+      unitStats[uKey].value += lineTotal;
+      if (hasRecCode) unitStats[uKey].withRec += 1;
+      if (hasIssCode) unitStats[uKey].withIss += 1;
+      if (isImported) unitStats[uKey].confirmedImport += 1;
+      if (isIssued) unitStats[uKey].confirmedIssue += 1;
+
+      const deptName = a.department?.name || 'Chưa phân bổ khoa/phòng';
+      const dEntry = deptStats.get(deptName) || { name: deptName, count: 0, qty: 0, value: 0, confirmedIss: 0 };
+      dEntry.count += 1;
+      dEntry.qty += qty;
+      dEntry.value += lineTotal;
+      if (isIssued) dEntry.confirmedIss += 1;
+      deptStats.set(deptName, dEntry);
+    }
+
+    // KPI Block
+    const kpiRows: Array<[string, number | string]> = [
+      ['Tổng số bản ghi tài sản mới', assets.length],
+      ['Tổng số lượng thực tế', totalQty],
+      ['Tổng nguyên giá (VNĐ)', totalValue],
+      ['Đang chờ ký giấy (chưa nhập chính thức)', pendingSign],
+      ['Đã xác nhận Nhập kho chính thức (C30-HD)', confirmedImport],
+      ['Đã xác nhận Xuất kho chính thức (C31-HD)', confirmedIssue],
+      ['Có số Phiếu nhập kho (C30-HD)', withRecCode],
+      ['Có số Phiếu xuất kho (C31-HD)', withIssCode],
+      ['Hoàn tất cả Nhập & Xuất kho chính thức', fullyDocs],
+    ];
+    summarySheet.getCell('A4').value = 'I. TỔNG HỢP CHỈ TIÊU TÀI SẢN MỚI';
+    summarySheet.getCell('A4').font = { name: 'Times New Roman', size: 11, bold: true };
+    kpiRows.forEach(([label, val], idx) => {
+      const r = 5 + idx;
+      summarySheet.getCell(r, 1).value = label;
+      summarySheet.getCell(r, 2).value = val;
+      summarySheet.getCell(r, 1).border = VOUCHER_BORDER;
+      summarySheet.getCell(r, 2).border = VOUCHER_BORDER;
+      if (idx === 2) summarySheet.getCell(r, 2).numFmt = '#,##0';
+    });
+
+    // Unit breakdown table
+    const unitHeaderRow = 16;
+    summarySheet.getCell(unitHeaderRow - 1, 1).value = 'II. THỐNG KÊ THEO ĐƠN VỊ QUẢN LÝ';
+    summarySheet.getCell(unitHeaderRow - 1, 1).font = { name: 'Times New Roman', size: 11, bold: true };
+    const unitHeaders = ['Đơn vị quản lý', 'Số tài sản', 'Số lượng', 'Tổng giá trị (VNĐ)', 'Đã nhập kho CT', 'Đã xuất kho CT', 'Có số PNK'];
+    unitHeaders.forEach((h, idx) => {
+      const cell = summarySheet.getCell(unitHeaderRow, idx + 1);
+      cell.value = h;
+      cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      cell.border = VOUCHER_BORDER;
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+    Object.values(unitStats).forEach((u, idx) => {
+      const r = unitHeaderRow + 1 + idx;
+      const vals = [u.label, u.count, u.qty, u.value, u.confirmedImport, u.confirmedIssue, u.withRec];
+      vals.forEach((v, cIdx) => {
+        const cell = summarySheet.getCell(r, cIdx + 1);
+        cell.value = v;
+        cell.border = VOUCHER_BORDER;
+        if (cIdx === 3) cell.numFmt = '#,##0';
+      });
+    });
+
+    // Department breakdown table
+    const deptHeaderRow = unitHeaderRow + 6;
+    summarySheet.getCell(deptHeaderRow - 1, 1).value = 'III. THỐNG KÊ THEO KHOA / PHÒNG NHẬN TÀI SẢN';
+    summarySheet.getCell(deptHeaderRow - 1, 1).font = { name: 'Times New Roman', size: 11, bold: true };
+    const deptHeaders = ['Khoa / Phòng', 'Số tài sản', 'Số lượng', 'Tổng giá trị (VNĐ)', 'Đã xuất kho CT', 'Tỷ lệ xuất (%)'];
+    deptHeaders.forEach((h, idx) => {
+      const cell = summarySheet.getCell(deptHeaderRow, idx + 1);
+      cell.value = h;
+      cell.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+      cell.border = VOUCHER_BORDER;
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+    Array.from(deptStats.values())
+      .sort((a, b) => b.value - a.value)
+      .forEach((d, idx) => {
+        const r = deptHeaderRow + 1 + idx;
+        const pct = d.count > 0 ? Math.round((d.confirmedIss / d.count) * 100) : 0;
+        const vals = [d.name, d.count, d.qty, d.value, d.confirmedIss, `${pct}%`];
+        vals.forEach((v, cIdx) => {
+          const cell = summarySheet.getCell(r, cIdx + 1);
+          cell.value = v;
+          cell.border = VOUCHER_BORDER;
+          if (cIdx === 3) cell.numFmt = '#,##0';
+        });
+      });
+
+    // Sheet 2: Detailed asset & C30/C31 voucher ledger
+    detailSheet.columns = [
+      { header: 'STT', key: 'stt', width: 6 },
+      { header: 'Mã tài sản', key: 'assetCode', width: 18 },
+      { header: 'Tên tài sản', key: 'name', width: 32 },
+      { header: 'Đơn vị quản lý', key: 'managingUnit', width: 12 },
+      { header: 'Khoa / Phòng', key: 'department', width: 26 },
+      { header: 'ĐVT', key: 'uom', width: 9 },
+      { header: 'SL thực tế', key: 'qty', width: 11 },
+      { header: 'Đơn giá (VNĐ)', key: 'unitPrice', width: 16 },
+      { header: 'Thành tiền (VNĐ)', key: 'lineTotal', width: 18 },
+      { header: 'Trạng thái hồ sơ kho', key: 'warehouseStatusLabel', width: 24 },
+      { header: 'Số PNK (C30)', key: 'receiptVoucherCode', width: 16 },
+      { header: 'Ngày PNK', key: 'receiptDate', width: 13 },
+      { header: 'XN Nhập kho CT', key: 'receiptConfirmedInfo', width: 24 },
+      { header: 'Người giao (C30)', key: 'delivererName', width: 20 },
+      { header: 'Nhà cung cấp', key: 'supplierName', width: 26 },
+      { header: 'Kho nhập', key: 'receiptWarehouse', width: 14 },
+      { header: 'Số PXK (C31)', key: 'issueVoucherCode', width: 16 },
+      { header: 'Ngày PXK', key: 'issueDate', width: 13 },
+      { header: 'XN Xuất kho CT', key: 'issueConfirmedInfo', width: 24 },
+      { header: 'Người nhận (C31)', key: 'receiverName', width: 20 },
+      { header: 'Đơn vị nhận', key: 'receiverUnit', width: 24 },
+      { header: 'Lý do xuất kho', key: 'issueReason', width: 30 },
+      { header: 'Kho xuất', key: 'issueWarehouse', width: 14 },
+      { header: 'Thủ kho', key: 'warehouseKeeper', width: 18 },
+      { header: 'Người lập', key: 'voucherCreatorName', width: 18 },
+      { header: 'Kế toán trưởng', key: 'chiefAccountantName', width: 18 },
+      { header: 'Thủ trưởng ĐV', key: 'directorName', width: 18 },
+      { header: 'Tóm tắt chứng từ', key: 'summaryText', width: 42 },
+    ];
+
+    const headerRow = detailSheet.getRow(1);
+    headerRow.font = { name: 'Times New Roman', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    headerRow.height = 24;
+    headerRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+    assets.forEach((a: any, idx: number) => {
+      const qty = a.actualQuantity ?? a.bookQuantity ?? 1;
+      const unitPrice = Number(a.originalPrice) || 0;
+      const wStatusLabel = a.issueConfirmedAt
+        ? 'Đã xuất kho chính thức'
+        : a.receiptConfirmedAt
+        ? 'Đã nhập kho chính thức'
+        : 'Chờ ký giấy C30/C31';
+
+      const row = detailSheet.addRow({
+        stt: idx + 1,
+        assetCode: a.assetCode,
+        name: a.name,
+        managingUnit: a.managingUnit || 'TCHC',
+        department: a.department?.name || 'Chưa phân bổ',
+        uom: a.unitOfMeasure || 'Cái',
+        qty,
+        unitPrice,
+        lineTotal: unitPrice * qty,
+        warehouseStatusLabel: wStatusLabel,
+        receiptVoucherCode: a.receiptVoucherCode || '',
+        receiptDate: formatVoucherDateVi(a.receiptDate),
+        receiptConfirmedInfo: a.receiptConfirmedAt
+          ? `${formatVoucherDateVi(a.receiptConfirmedAt)}${a.receiptConfirmedBy ? ` (${a.receiptConfirmedBy})` : ''}`
+          : 'Chờ ký giấy',
+        delivererName: a.delivererName || '',
+        supplierName: a.supplierName || '',
+        receiptWarehouse: a.receiptWarehouse || '',
+        issueVoucherCode: a.issueVoucherCode || '',
+        issueDate: formatVoucherDateVi(a.issueDate),
+        issueConfirmedInfo: a.issueConfirmedAt
+          ? `${formatVoucherDateVi(a.issueConfirmedAt)}${a.issueConfirmedBy ? ` (${a.issueConfirmedBy})` : ''}`
+          : 'Chờ ký giấy',
+        receiverName: a.receiverName || '',
+        receiverUnit: a.receiverUnit || a.department?.name || '',
+        issueReason: a.issueReason || '',
+        issueWarehouse: a.issueWarehouse || '',
+        warehouseKeeper: a.warehouseKeeper || '',
+        voucherCreatorName: a.voucherCreatorName || '',
+        chiefAccountantName: a.chiefAccountantName || '',
+        directorName: a.directorName || '',
+        summaryText: formatStockVoucherSummary(a),
+      });
+      row.getCell('unitPrice').numFmt = '#,##0';
+      row.getCell('lineTotal').numFmt = '#,##0';
+      row.eachCell((cell) => {
+        cell.border = VOUCHER_BORDER;
+      });
+    });
+
+    const totalRow = detailSheet.addRow({
+      stt: '',
+      assetCode: 'TỔNG CỘNG',
+      name: `${assets.length} tài sản`,
+      qty: totalQty,
+      lineTotal: totalValue,
+    });
+    totalRow.font = { bold: true };
+    totalRow.getCell('lineTotal').numFmt = '#,##0';
+    totalRow.eachCell((cell) => {
+      cell.border = VOUCHER_BORDER;
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=BaoCao_TaiSanMoi_NhapXuatKho_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error('Export New Assets Report error:', error);
+    res.status(500).json({ error: 'Lỗi xuất Excel báo cáo tài sản mới' });
   }
 });
 

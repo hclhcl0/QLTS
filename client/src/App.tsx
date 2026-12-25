@@ -13,6 +13,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Assets = lazy(() => import('./pages/Assets'));
 const AssetDetail = lazy(() => import('./pages/AssetDetail'));
 const AssetForm = lazy(() => import('./pages/AssetForm'));
+const NewAssetsReport = lazy(() => import('./pages/NewAssetsReport'));
 const Transfers = lazy(() => import('./pages/Transfers'));
 const Maintenance = lazy(() => import('./pages/Maintenance'));
 const Inventory = lazy(() => import('./pages/Inventory'));
@@ -82,6 +83,7 @@ function AppRoutes() {
             </ProtectedRoute>
           } />
           <Route path="/inventory" element={<Inventory />} />
+          <Route path="/new-assets-report" element={<NewAssetsReport />} />
           <Route path="/disposals" element={<Disposals />} />
           <Route path="/depreciation" element={<Depreciation />} />
           <Route path="/calibration" element={<Calibration />} />

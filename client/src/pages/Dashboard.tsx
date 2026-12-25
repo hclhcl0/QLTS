@@ -31,6 +31,7 @@ import {
   PanelRightOpen,
   ShieldAlert,
   TrendingDown,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -721,6 +722,16 @@ export default function Dashboard() {
                 aria-label="Quét mã QR"
               >
                 <QrCode className="w-4 h-4 text-slate-600" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/new-assets-report')}
+                title="Thống kê & Báo cáo Tài sản mới (Phiếu nhập/xuất kho C30/C31)"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                <span className="hidden xl:inline">Báo cáo TS mới</span>
               </button>
 
               {canManageAssets && (

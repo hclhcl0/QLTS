@@ -73,13 +73,38 @@ model Asset {
   source            String?   // Nguồn gốc: Ngân sách, Viện trợ, Mua mới...
   fundingSource     String?   // Nguồn kinh phí (Ngân sách, Quỹ PTHĐSN, Viện trợ...)
   decisionNumber    String?   // Quyết định mua sắm / trang cấp / phê duyệt
-  receiptVoucherCode String?  // Số phiếu nhập kho (VD: PNK-2026-001)
+  receiptVoucherCode String?  // Số phiếu nhập kho - Mẫu C30-HD (VD: PNK-2026-001)
   receiptDate       DateTime? // Ngày nhập kho
   supplierName      String?   // Nhà cung cấp / Đơn vị giao hàng khi nhập kho
-  issueVoucherCode  String?   // Số phiếu xuất kho (VD: PXK-2026-001)
+  delivererName     String?   // Họ tên người giao (C30-HD)
+  delivererUnit     String?   // Địa chỉ (bộ phận) người giao (C30-HD)
+  receiptBasis      String?   // Theo căn cứ / Biên bản giao hàng hóa (C30-HD)
+  receiptWarehouse  String?   // Nhập tại kho (C30-HD)
+  receiptWarehouseLocation String? // Địa điểm kho nhập (C30-HD)
+  receiptDocQty     Int?      // Số lượng theo chứng từ C30-HD (cột 1)
+  receiptAttachedDocs String? // Số chứng từ gốc kèm theo (C30-HD)
+  receiptAttachments String?  // JSON array tệp scan/ảnh/PDF phiếu nhập kho giấy tải lên
+  issueVoucherCode  String?   // Số phiếu xuất kho - Mẫu C31-HD (VD: PXK-2026-001)
   issueDate         DateTime? // Ngày xuất kho / bàn giao sử dụng
-  warehouseKeeper   String?   // Thủ kho / Người lập phiếu
-  receiverName      String?   // Người nhận bàn giao khi xuất kho
+  warehouseKeeper   String?   // Thủ kho / Người giữ kho
+  receiverName      String?   // Người nhận hàng khi xuất kho (C31-HD)
+  receiverUnit      String?   // Địa chỉ (bộ phận) nhận hàng (C31-HD)
+  issueReason       String?   // Lý do xuất kho (C31-HD)
+  issueWarehouse    String?   // Xuất tại kho (C31-HD)
+  issueWarehouseLocation String? // Địa điểm kho xuất (C31-HD)
+  issueDocQty       Int?      // Số lượng theo chứng từ C31-HD (cột 1)
+  issueAttachedDocs String?   // Số chứng từ kèm theo (C31-HD)
+  issueAttachments  String?   // JSON array tệp scan/ảnh/PDF phiếu xuất kho giấy tải lên
+  unitOfMeasure     String?   @default("Cái") // Đơn vị tính (cột D - C30/C31-HD)
+  voucherCreatorName String?  // Người lập phiếu C30/C31-HD
+  chiefAccountantName String? // Kế toán trưởng C30/C31-HD
+  directorName      String?   // Thủ trưởng đơn vị C30/C31-HD
+  isNewAsset        Boolean   @default(false) // Tài sản mới quản lý theo phiếu nhập/xuất kho
+  warehouseStatus   String?   @default("CHO_KY_GIAY") // CHO_KY_GIAY | DA_NHAP_KHO | DA_XUAT_KHO
+  receiptConfirmedAt DateTime? // Thời điểm xác nhận Nhập kho chính thức sau khi ký C30-HD giấy
+  receiptConfirmedBy String?   // Cán bộ xác nhận nhập kho chính thức
+  issueConfirmedAt  DateTime? // Thời điểm xác nhận Xuất kho chính thức sau khi ký C31-HD giấy
+  issueConfirmedBy  String?   // Cán bộ xác nhận xuất kho chính thức
   note              String?
   qrCode            String?   @unique
   transfers         AssetTransfer[]

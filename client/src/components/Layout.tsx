@@ -34,6 +34,7 @@ import {
   Loader2,
   CornerDownLeft,
   Download,
+  FileSpreadsheet,
   Smartphone,
   Settings,
   Sparkles,
@@ -68,6 +69,7 @@ const ROUTE_TITLES: { match: (path: string) => boolean; group: string; label: st
   { match: (p) => p === '/planned-maintenance', group: 'Bảo trì & Kỹ thuật', label: 'Bảo trì định kỳ' },
   { match: (p) => p === '/calibration', group: 'Bảo trì & Kỹ thuật', label: 'Hiệu chuẩn / Kiểm định' },
   { match: (p) => p === '/inventory', group: 'Kiểm soát & Tài chính', label: 'Kiểm kê tài sản' },
+  { match: (p) => p === '/new-assets-report', group: 'Kiểm soát & Tài chính', label: 'Báo cáo tài sản mới' },
   { match: (p) => p === '/depreciation', group: 'Khấu hao & Thanh lý', label: 'Khấu hao & Hao mòn' },
   { match: (p) => p === '/disposals', group: 'Khấu hao & Thanh lý', label: 'Thanh lý tài sản' },
   { match: (p) => p === '/qr-scanner', group: 'Tiện ích', label: 'Quét mã QR' },
@@ -409,6 +411,7 @@ export default function Layout() {
         title: 'Kiểm soát & Tài chính',
         items: [
           { to: '/inventory', label: 'Kiểm kê tài sản', icon: ClipboardCheck },
+          { to: '/new-assets-report', label: 'Báo cáo tài sản mới', icon: FileSpreadsheet },
           {
             to: '/depreciation',
             label: 'Khấu hao & Thanh lý',

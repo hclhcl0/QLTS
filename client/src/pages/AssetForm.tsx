@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle, Cpu, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react';
+import { ArrowLeft, Save, Download, Building2, Monitor, Stethoscope, Layers, ShieldCheck, AlertTriangle, Cpu, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiPost, apiPut } from '../lib/api';
+import { apiDownload, apiGet, apiPost, apiPut } from '../lib/api';
 import { AssetCategory, Department, STANDARD_FLOORS, TCHC_GROUP_OPTIONS, TCHC_GROUP_META } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../components/ui/Toast';
@@ -70,6 +70,7 @@ export default function AssetForm() {
     locationDetail: '',
     assignedTo: '',
     yearInUse: new Date().getFullYear().toString(),
+    bookQuantity: '1',
     originalPrice: '',
     depreciationRate: '10',
     fundingSource: 'Nguồn ngân sách nhà nước cấp',
@@ -82,7 +83,9 @@ export default function AssetForm() {
   });
   const [hwSpecs, setHwSpecs] = useState<ComputerHardwareSpecs>({});
   const [manualHardwareToggle, setManualHardwareToggle] = useState<boolean | null>(null);
-  const [voucherValues, setVoucherValues] = useState<StockVoucherFormValues>({ ...EMPTY_STOCK_VOUCHER });
+  const [voucherValues, setVoucherValues] = useState<StockVoucherFormValues>(() =>
+    extractStockVoucherValues(null, { isCreate: !isEdit, creatorName: user?.fullName || '' })
+  );
   const [showVoucherSection, setShowVoucherSection] = useState<boolean>(() => !isEdit);
 
   // Filter categories strictly according to user role
@@ -135,6 +138,7 @@ export default function AssetForm() {
               locationDetail: assetData.locationDetail || '',
               assignedTo: assetData.assignedTo || '',
               yearInUse: assetData.yearInUse !== null && assetData.yearInUse !== undefined ? assetData.yearInUse.toString() : '',
+              bookQuantity: assetData.bookQuantity !== null && assetData.bookQuantity !== undefined ? assetData.bookQuantity.toString() : '1',
               originalPrice: assetData.originalPrice !== null && assetData.originalPrice !== undefined ? assetData.originalPrice.toString() : '',
               depreciationRate: assetData.depreciationRate !== null && assetData.depreciationRate !== undefined ? assetData.depreciationRate.toString() : '10',
               fundingSource: assetData.fundingSource || 'Nguồn ngân sách nhà nước cấp',
@@ -150,7 +154,7 @@ export default function AssetForm() {
             if (Object.keys(parsedHw).length > 0) {
               setManualHardwareToggle(true);
             }
-            setVoucherValues(extractStockVoucherValues(assetData));
+            setVoucherValues(extractStockVoucherValues(assetData, { creatorName: user?.fullName || '' }));
             if (hasStockVoucherInfo(assetData)) {
               setShowVoucherSection(true);
             }
@@ -167,6 +171,11 @@ export default function AssetForm() {
               categoryId: matchCat.id.toString(),
               managingUnit: targetCode
             }));
+          }
+          if (isMounted) {
+            setVoucherValues(
+              extractStockVoucherValues(null, { isCreate: true, creatorName: user?.fullName || '' })
+            );
           }
         }
       } catch (e: any) {
@@ -221,8 +230,7 @@ export default function AssetForm() {
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveAsset = async (postAction: 'SAVE' | 'EXPORT_C30' | 'EXPORT_C31' = 'SAVE') => {
     setFormError(null);
     if (!formData.assetCode || !formData.name || !formData.categoryId || !formData.departmentId) {
       const msg = 'Vui lòng điền các trường bắt buộc: Mã tài sản, Tên tài sản, Danh mục, Khoa phòng';
@@ -233,6 +241,7 @@ export default function AssetForm() {
 
     setLoading(true);
     try {
+      const qtyNum = formData.bookQuantity ? Math.max(1, parseInt(formData.bookQuantity, 10) || 1) : 1;
       const payload = {
         ...formData,
         hardwareSpecs: serializeHardwareSpecs(hwSpecs),
@@ -241,21 +250,34 @@ export default function AssetForm() {
         floor: formData.floor || null,
         categoryId: parseInt(formData.categoryId),
         departmentId: parseInt(formData.departmentId),
+        bookQuantity: qtyNum,
+        actualQuantity: qtyNum,
         yearInUse: formData.yearInUse ? parseInt(formData.yearInUse) : undefined,
         originalPrice: formData.originalPrice ? parseFloat(formData.originalPrice) : undefined,
         depreciationRate: formData.depreciationRate ? parseFloat(formData.depreciationRate) : undefined,
       };
 
-      if (isEdit && id) {
-        await apiPut(`/assets/${id}`, payload);
-        toast.success('Cập nhật thông tin thiết bị thành công!');
-      } else {
-        await apiPost('/assets', payload);
-        toast.success('Thêm mới thiết bị thành công!');
+      const saved = isEdit && id
+        ? await apiPut(`/assets/${id}`, payload)
+        : await apiPost('/assets', payload);
+
+      toast.success(
+        isEdit
+          ? 'Cập nhật thông tin thiết bị thành công!'
+          : 'Đã lưu tài sản (Chờ ký giấy C30/C31 trước khi Nhập kho chính thức)!'
+      );
+
+      if (saved?.id && (postAction === 'EXPORT_C30' || postAction === 'EXPORT_C31')) {
+        const type = postAction === 'EXPORT_C30' ? 'C30' : 'C31';
+        const prefix = type === 'C30' ? 'PhieuNhapKho_C30HD' : 'PhieuXuatKho_C31HD';
+        const safeCode = (saved.assetCode || String(saved.id)).replace(/[^a-zA-Z0-9_-]/g, '_');
+        await apiDownload(`/export/voucher/${saved.id}?type=${type}`, `${prefix}_${safeCode}.xlsx`);
       }
+
       queryClient.invalidateQueries({ queryKey: ['assets'] });
+      queryClient.invalidateQueries({ queryKey: ['new-assets-report'] });
       if (id) queryClient.invalidateQueries({ queryKey: ['asset', Number(id)] });
-      navigate('/assets');
+      navigate(saved?.id ? `/assets/${saved.id}` : '/assets');
     } catch (e: any) {
       const msg = e.message || 'Lỗi khi lưu thiết bị';
       setFormError(msg);
@@ -263,6 +285,11 @@ export default function AssetForm() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveAsset('SAVE');
   };
 
   if (pageLoading) {
@@ -559,7 +586,7 @@ export default function AssetForm() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Nguyên giá (VNĐ)</label>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Đơn giá / Nguyên giá (VNĐ)</label>
                 <input 
                   type="number" 
                   placeholder="Nhập số tiền..."
@@ -567,6 +594,23 @@ export default function AssetForm() {
                   onChange={e => setFormData({ ...formData, originalPrice: e.target.value })}
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Số lượng (Theo sổ &amp; Thực tế)</label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="1"
+                  value={formData.bookQuantity}
+                  onChange={e => setFormData({ ...formData, bookQuantity: e.target.value })}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500"
+                />
+                {formData.originalPrice && Number(formData.originalPrice) > 0 && (
+                  <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                    Thành tiền: {(Number(formData.originalPrice) * Math.max(1, parseInt(formData.bookQuantity, 10) || 1)).toLocaleString('vi-VN')} đ
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -727,7 +771,13 @@ export default function AssetForm() {
                   </div>
 
                   {showVoucherSection && (
-                    <StockVoucherFieldsGrid values={voucherValues} onChange={setVoucherValues} />
+                    <StockVoucherFieldsGrid
+                      values={voucherValues}
+                      onChange={setVoucherValues}
+                      departmentName={
+                        departments.find((d) => String(d.id) === formData.departmentId)?.name
+                      }
+                    />
                   )}
                 </div>
               </div>
@@ -745,20 +795,36 @@ export default function AssetForm() {
             </div>
           </div>
           
-          <div className="sticky bottom-3 z-20 flex justify-end gap-3 px-5 py-3.5 bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-2xl shadow-md">
+          <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5 bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-2xl shadow-md">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="px-5 py-2 border border-slate-200 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              className="px-4 py-2 border border-slate-200 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
             >
               Hủy bỏ
             </button>
             <button
+              type="button"
+              disabled={loading}
+              onClick={() => saveAsset('EXPORT_C30')}
+              className="px-4 py-2 border border-emerald-300 bg-emerald-50 text-emerald-800 rounded-md text-sm font-semibold hover:bg-emerald-100 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-70"
+            >
+              <Download className="w-4 h-4" /> Lưu &amp; Xuất C30-HD
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => saveAsset('EXPORT_C31')}
+              className="px-4 py-2 border border-cyan-300 bg-cyan-50 text-cyan-800 rounded-md text-sm font-semibold hover:bg-cyan-100 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-70"
+            >
+              <Download className="w-4 h-4" /> Lưu &amp; Xuất C31-HD
+            </button>
+            <button
               type="submit"
               disabled={loading}
-              className="px-6 py-2 bg-blue-700 text-white rounded-md text-sm font-medium hover:bg-blue-800 shadow-xs flex items-center gap-2 transition cursor-pointer disabled:opacity-70"
+              className="px-5 py-2 bg-blue-700 text-white rounded-md text-sm font-medium hover:bg-blue-800 shadow-xs flex items-center gap-2 transition cursor-pointer disabled:opacity-70"
             >
-              <Save className="w-4 h-4" /> {loading ? 'Đang lưu...' : 'Lưu thông tin thiết bị'}
+              <Save className="w-4 h-4" /> {loading ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi' : 'Lưu (Chờ ký giấy)'}
             </button>
           </div>
         </form>
