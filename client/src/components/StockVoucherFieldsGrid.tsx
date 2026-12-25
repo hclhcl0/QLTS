@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, ClipboardList, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardList, Link2, Sparkles } from 'lucide-react';
 import { DEFAULT_WAREHOUSE_LOCATION, StockVoucherFormValues } from '../utils/stockVoucher';
 
 interface StockVoucherFieldsGridProps {
@@ -7,6 +7,14 @@ interface StockVoucherFieldsGridProps {
   onChange: (next: StockVoucherFormValues) => void;
   compact?: boolean;
   departmentName?: string;
+  /** When embedded inside AssetForm, common unit/new-asset fields live in the main asset form instead of duplicating here. */
+  unifiedAssetForm?: boolean;
+  linkedSummary?: {
+    qty: string;
+    price: string;
+    departmentName?: string;
+    assignee?: string;
+  };
 }
 
 /**
@@ -18,6 +26,8 @@ export default function StockVoucherFieldsGrid({
   onChange,
   compact = false,
   departmentName,
+  unifiedAssetForm = false,
+  linkedSummary,
 }: StockVoucherFieldsGridProps) {
   const [showSignatories, setShowSignatories] = useState(
     Boolean(values.voucherCreatorName || values.chiefAccountantName || values.directorName)
@@ -47,6 +57,10 @@ export default function StockVoucherFieldsGrid({
 
   const labelClass = 'block text-[11px] font-semibold text-slate-700 mb-1';
 
+  const qtyNum = Math.max(1, parseInt(linkedSummary?.qty || '1', 10) || 1);
+  const priceNum = parseFloat(linkedSummary?.price || '0') || 0;
+  const totalVnd = priceNum > 0 ? priceNum * qtyNum : 0;
+
   return (
     <div className="space-y-3">
       {/* Workflow Guide Banner */}
@@ -58,36 +72,61 @@ export default function StockVoucherFieldsGrid({
         </div>
       </div>
 
-      {/* Common unit of measure, new asset flag & signatories (Thông tư 107/2017/TT-BTC) */}
+      {/* Common metadata strip */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-28">
-              <label className={labelClass}>Đơn vị tính (D)</label>
-              <input
-                type="text"
-                placeholder="Cái"
-                value={values.unitOfMeasure}
-                onChange={(e) => updateField('unitOfMeasure', e.target.value)}
-                className={inputClass}
-              />
+          {unifiedAssetForm ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                <Link2 className="w-3.5 h-3.5" />
+                Tự đồng bộ từ hồ sơ tài sản:
+              </span>
+              <span>
+                ĐVT: <strong>{values.unitOfMeasure || 'Cái'}</strong>
+              </span>
+              <span>
+                SL: <strong>{qtyNum}</strong>
+              </span>
+              {priceNum > 0 && (
+                <span>
+                  Thành tiền: <strong className="text-blue-700">{totalVnd.toLocaleString('vi-VN')} đ</strong>
+                </span>
+              )}
+              {linkedSummary?.departmentName && (
+                <span>
+                  Khoa: <strong>{linkedSummary.departmentName}</strong>
+                </span>
+              )}
             </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="w-28">
+                <label className={labelClass}>Đơn vị tính (D)</label>
+                <input
+                  type="text"
+                  placeholder="Cái"
+                  value={values.unitOfMeasure}
+                  onChange={(e) => updateField('unitOfMeasure', e.target.value)}
+                  className={inputClass}
+                />
+              </div>
 
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 pt-4 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={values.isNewAsset}
-                onChange={(e) => updateField('isNewAsset', e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              Theo dõi trong Báo cáo Tài sản mới
-            </label>
-          </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 pt-4 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={values.isNewAsset}
+                  onChange={(e) => updateField('isNewAsset', e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                Theo dõi trong Báo cáo Tài sản mới
+              </label>
+            </div>
+          )}
 
           <button
             type="button"
             onClick={() => setShowSignatories((prev) => !prev)}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             {showSignatories ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
             Chữ ký chứng từ (Mẫu C30/C31)
@@ -228,7 +267,7 @@ export default function StockVoucherFieldsGrid({
             <input
               type="number"
               min={0}
-              placeholder="Mặc định = SL sổ"
+              placeholder={unifiedAssetForm ? `Theo SL trên (${qtyNum})` : 'Mặc định = SL sổ'}
               value={values.receiptDocQty}
               onChange={(e) => updateField('receiptDocQty', e.target.value)}
               className={inputClass}
@@ -298,7 +337,7 @@ export default function StockVoucherFieldsGrid({
             <label className={labelClass}>Họ tên người nhận hàng</label>
             <input
               type="text"
-              placeholder="Họ tên cán bộ nhận bàn giao..."
+              placeholder={unifiedAssetForm && linkedSummary?.assignee ? linkedSummary.assignee : 'Họ tên cán bộ nhận bàn giao...'}
               value={values.receiverName}
               onChange={(e) => updateField('receiverName', e.target.value)}
               className={inputClass}
@@ -351,7 +390,7 @@ export default function StockVoucherFieldsGrid({
             <input
               type="number"
               min={0}
-              placeholder="Mặc định = SL sổ"
+              placeholder={unifiedAssetForm ? `Theo SL trên (${qtyNum})` : 'Mặc định = SL sổ'}
               value={values.issueDocQty}
               onChange={(e) => updateField('issueDocQty', e.target.value)}
               className={inputClass}

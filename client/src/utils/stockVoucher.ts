@@ -303,7 +303,6 @@ export function formatStockVoucherSummary(asset?: StockVoucherLike | null): stri
 
 /** Converts form values into API payload fields (without attachment scan uploads). */
 export function serializeStockVoucherPayload(values: StockVoucherFormValues) {
-  const hasAny = hasStockVoucherInfo(values);
   return {
     receiptVoucherCode: values.receiptVoucherCode.trim() || null,
     receiptDate: values.receiptDate.trim() || null,
@@ -329,6 +328,6 @@ export function serializeStockVoucherPayload(values: StockVoucherFormValues) {
     voucherCreatorName: values.voucherCreatorName.trim() || null,
     chiefAccountantName: values.chiefAccountantName.trim() || null,
     directorName: values.directorName.trim() || null,
-    isNewAsset: values.isNewAsset || hasAny,
+    isNewAsset: values.isNewAsset,
   };
 }
