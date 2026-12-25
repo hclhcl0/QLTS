@@ -5,7 +5,7 @@ import {
   XCircle, Printer, Building2, Monitor, Stethoscope, Layers, FileText,
   Calendar, DollarSign, User, Phone, CheckCircle2, ChevronRight, BarChart2, Users,
   Download, Edit3, Trash2, Eye, X, Check, MapPin, Settings,
-  Laptop, Camera, Copy, KeyRound, Image as ImageIcon, CalendarClock, Award
+  Laptop, Camera, Copy, KeyRound, Image as ImageIcon
 } from 'lucide-react';
 import { apiGet, apiPut, apiDelete, apiDownload } from '../lib/api';
 import { MaintenanceRequest, Asset, Department, PRIORITY_LABELS } from '../types';
@@ -41,7 +41,31 @@ export default function Maintenance() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [telegramActive, setTelegramActive] = useState<boolean | null>(null);
-  const [activeTab, setActiveTab] = useState<'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT'>('ALL');
+
+  const tabParamToKey = (raw: string | null): 'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT' => {
+    if (raw === 'bao-hong') return 'BAO_HONG';
+    if (raw === 'sua-chua') return 'SUA_CHUA';
+    if (raw === 'report') return 'REPORT';
+    return 'ALL';
+  };
+  const keyToTabParam: Record<'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT', string> = {
+    ALL: 'all',
+    BAO_HONG: 'bao-hong',
+    SUA_CHUA: 'sua-chua',
+    REPORT: 'report',
+  };
+
+  const [activeTab, setActiveTab] = useState<'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT'>(() =>
+    tabParamToKey(searchParams.get('tab'))
+  );
+
+  const selectSectionTab = (nextKey: 'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT') => {
+    setActiveTab(nextKey);
+    if (nextKey === 'BAO_HONG' || nextKey === 'SUA_CHUA') setStatusFilter('ALL');
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', keyToTabParam[nextKey]);
+    setSearchParams(next, { replace: true });
+  };
 
   const [requests, setRequests] = useState<MaintenanceRequest[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -189,6 +213,15 @@ export default function Maintenance() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab) {
+      const mapped = tabParamToKey(qTab);
+      setActiveTab(mapped);
+      if (mapped === 'BAO_HONG' || mapped === 'SUA_CHUA') setStatusFilter('ALL');
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const quickReport = searchParams.get('quickReport');
@@ -493,14 +526,24 @@ export default function Maintenance() {
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="font-heading text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Báo Hỏng &amp; Sửa Chữa Thiết Bị
+              {activeTab === 'BAO_HONG'
+                ? 'Quản Lý Báo Hỏng Thiết Bị'
+                : activeTab === 'SUA_CHUA'
+                ? 'Quản Lý Sửa Chữa Thiết Bị'
+                : activeTab === 'REPORT'
+                ? 'Báo Cáo Thống Kê Sửa Chữa'
+                : 'Báo Hỏng & Sửa Chữa Thiết Bị'}
             </h1>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
               Dược · CNTT · TCHC
             </span>
           </div>
           <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
-            Khoa/Phòng gửi yêu cầu, điều phối trực tiếp về đơn vị chuyên trách và theo dõi tiến độ xử lý
+            {activeTab === 'BAO_HONG'
+              ? 'Tiếp nhận các phiếu báo hỏng mới từ Khoa/Phòng và điều phối xử lý'
+              : activeTab === 'SUA_CHUA'
+              ? 'Theo dõi sửa chữa theo Hợp đồng công ty hoặc Nguồn ngoài hợp đồng và kinh phí thực hiện'
+              : 'Khoa/Phòng gửi yêu cầu, điều phối về đơn vị chuyên trách và theo dõi tiến độ sửa chữa'}
           </p>
         </div>
 
@@ -548,7 +591,7 @@ export default function Maintenance() {
           </button>
 
           <button
-            onClick={() => setActiveTab(activeTab === 'REPORT' ? 'ALL' : 'REPORT')}
+            onClick={() => selectSectionTab(activeTab === 'REPORT' ? 'ALL' : 'REPORT')}
             title={activeTab === 'REPORT' ? 'Quay lại danh sách phiếu' : 'Xem Báo cáo Tháng / Quý / Năm'}
             aria-label={activeTab === 'REPORT' ? 'Danh sách phiếu' : 'Báo cáo thống kê'}
             className={`flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-md border transition cursor-pointer ${
@@ -595,25 +638,22 @@ export default function Maintenance() {
         </div>
       </div>
 
-      {/* SECTION TABS: Tách rõ Quản lý Báo hỏng, Sửa chữa thiết bị & Liên kết Bảo trì/Hiệu chuẩn */}
-      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1">
+      {/* SECTION TABS: Thanh chuyển gọn 1 dòng cho phân hệ Báo hỏng / Sửa chữa */}
+      <div className="print:hidden flex items-center justify-between gap-2 flex-wrap">
+        <div className="inline-flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
           {[
             { key: 'ALL' as const, label: 'Tất cả hồ sơ', count: requests.length, activeCls: 'bg-slate-900 text-white' },
-            { key: 'BAO_HONG' as const, label: 'Quản lý Báo hỏng', count: requests.filter((r) => r.status === 'PENDING').length, activeCls: 'bg-amber-600 text-white' },
-            { key: 'SUA_CHUA' as const, label: 'Sửa chữa thiết bị', count: distinctRepairTabCount, activeCls: 'bg-blue-700 text-white' },
-            { key: 'REPORT' as const, label: 'Báo cáo & Thống kê', count: null, activeCls: 'bg-purple-700 text-white' },
+            { key: 'BAO_HONG' as const, label: 'Báo hỏng mới', count: requests.filter((r) => r.status === 'PENDING').length, activeCls: 'bg-amber-600 text-white' },
+            { key: 'SUA_CHUA' as const, label: 'Đang / Đã sửa chữa', count: distinctRepairTabCount, activeCls: 'bg-blue-700 text-white' },
+            { key: 'REPORT' as const, label: 'Báo cáo thống kê', count: null, activeCls: 'bg-purple-700 text-white' },
           ].map((tab) => {
             const isAct = activeTab === tab.key;
             return (
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => {
-                  setActiveTab(tab.key);
-                  if (tab.key === 'BAO_HONG' || tab.key === 'SUA_CHUA') setStatusFilter('ALL');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                onClick={() => selectSectionTab(tab.key)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   isAct ? `${tab.activeCls} shadow-2xs` : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
@@ -626,23 +666,6 @@ export default function Maintenance() {
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center gap-1.5 px-1">
-          <button
-            type="button"
-            onClick={() => navigate('/planned-maintenance')}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50/70 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold cursor-pointer"
-          >
-            <CalendarClock className="w-3.5 h-3.5" /> Bảo trì định kỳ
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/calibration')}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold cursor-pointer"
-          >
-            <Award className="w-3.5 h-3.5" /> Hiệu chuẩn / Kiểm định
-          </button>
         </div>
       </div>
 
@@ -693,13 +716,13 @@ export default function Maintenance() {
                 <button
                   type="button"
                   onClick={() => setRepairSourceFilter(repairSourceFilter === 'THEO_HOP_DONG' ? 'ALL' : 'THEO_HOP_DONG')}
-                  className={`inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 min-h-[34px] sm:min-h-0 px-2 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                     repairSourceFilter === 'THEO_HOP_DONG'
                       ? 'bg-indigo-700 text-white border-indigo-700 font-semibold'
                       : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
                   }`}
                 >
-                  <span>Theo HĐ công ty</span>
+                  <span>Theo HĐ</span>
                   <span className={`px-1.5 rounded-full text-[10px] tabular-nums ${repairSourceFilter === 'THEO_HOP_DONG' ? 'bg-white/20 text-white' : 'bg-white text-indigo-800'}`}>
                     {contractRepairCount}
                   </span>
@@ -707,13 +730,13 @@ export default function Maintenance() {
                 <button
                   type="button"
                   onClick={() => setRepairSourceFilter(repairSourceFilter === 'NGOAI_HOP_DONG' ? 'ALL' : 'NGOAI_HOP_DONG')}
-                  className={`inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1 min-h-[34px] sm:min-h-0 px-2 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                     repairSourceFilter === 'NGOAI_HOP_DONG'
                       ? 'bg-amber-700 text-white border-amber-700 font-semibold'
                       : 'bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100'
                   }`}
                 >
-                  <span>Ngoài hợp đồng</span>
+                  <span>Ngoài HĐ</span>
                   <span className={`px-1.5 rounded-full text-[10px] tabular-nums ${repairSourceFilter === 'NGOAI_HOP_DONG' ? 'bg-white/20 text-white' : 'bg-white text-amber-800'}`}>
                     {nonContractRepairCount}
                   </span>

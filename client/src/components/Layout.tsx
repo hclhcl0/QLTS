@@ -38,6 +38,7 @@ import {
   Smartphone,
   Settings,
   Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -50,6 +51,7 @@ interface NavItem {
   label: string;
   icon: React.ElementType;
   matchPaths?: string[];
+  isActive?: (loc: { pathname: string; search: string }) => boolean;
 }
 
 interface NavGroup {
@@ -375,11 +377,14 @@ export default function Layout() {
             { to: '/dashboard', label: 'Cổng chính & Báo hỏng', icon: LayoutDashboard },
             { to: '/assets', label: 'Thiết bị của Khoa', icon: Package },
             {
-              to: '/maintenance',
-              label: 'Sửa chữa & Bảo trì',
-              icon: Wrench,
-              matchPaths: ['/maintenance', '/planned-maintenance', '/calibration'],
+              to: '/maintenance?tab=bao-hong',
+              label: 'Quản lý Báo hỏng',
+              icon: AlertTriangle,
+              isActive: ({ pathname, search }) =>
+                pathname === '/maintenance' && !search.includes('tab=sua-chua'),
             },
+            { to: '/planned-maintenance', label: 'Bảo trì định kỳ', icon: CalendarClock },
+            { to: '/calibration', label: 'Hiệu chuẩn / Kiểm định', icon: Award },
             { to: '/inventory', label: 'Kiểm kê C53-HD', icon: ClipboardCheck },
             { to: '/transfers', label: 'Điều chuyển', icon: ArrowLeftRight },
           ],
@@ -393,18 +398,28 @@ export default function Layout() {
         items: [
           { to: '/dashboard', label: 'Bảng điều khiển', icon: LayoutDashboard },
           { to: '/assets', label: 'Danh mục tài sản', icon: Package },
+          { to: '/transfers', label: 'Điều chuyển tài sản', icon: ArrowLeftRight },
         ],
       },
       {
-        title: 'Vận hành & Kỹ thuật',
+        title: 'Bảo trì & Kỹ thuật',
         items: [
           {
-            to: '/maintenance',
-            label: 'Bảo trì & Kỹ thuật',
-            icon: Wrench,
-            matchPaths: ['/maintenance', '/planned-maintenance', '/calibration'],
+            to: '/maintenance?tab=bao-hong',
+            label: 'Quản lý Báo hỏng',
+            icon: AlertTriangle,
+            isActive: ({ pathname, search }) =>
+              pathname === '/maintenance' && !search.includes('tab=sua-chua'),
           },
-          { to: '/transfers', label: 'Điều chuyển tài sản', icon: ArrowLeftRight },
+          {
+            to: '/maintenance?tab=sua-chua',
+            label: 'Sửa chữa thiết bị',
+            icon: Wrench,
+            isActive: ({ pathname, search }) =>
+              pathname === '/maintenance' && search.includes('tab=sua-chua'),
+          },
+          { to: '/planned-maintenance', label: 'Bảo trì định kỳ', icon: CalendarClock },
+          { to: '/calibration', label: 'Hiệu chuẩn / Kiểm định', icon: Award },
         ],
       },
       {
@@ -442,14 +457,6 @@ export default function Layout() {
   const moduleTabs = useMemo(() => {
     const p = location.pathname;
 
-    if (p.startsWith('/maintenance') || p.startsWith('/planned-maintenance') || p.startsWith('/calibration')) {
-      return [
-        { to: '/maintenance', label: 'Báo hỏng & Sửa chữa', icon: Wrench },
-        { to: '/planned-maintenance', label: 'Bảo trì định kỳ', icon: CalendarClock },
-        { to: '/calibration', label: 'Hiệu chuẩn / Kiểm định', icon: Award },
-      ];
-    }
-
     if (p.startsWith('/depreciation') || p.startsWith('/disposals')) {
       return [
         { to: '/depreciation', label: 'Khấu hao & Hao mòn', icon: TrendingDown },
@@ -469,13 +476,19 @@ export default function Layout() {
   }, [location.pathname, user?.role]);
 
   const activeRouteMeta = useMemo(() => {
+    if (location.pathname === '/maintenance') {
+      const qTab = new URLSearchParams(location.search).get('tab');
+      if (qTab === 'sua-chua') return { group: 'Bảo trì & Kỹ thuật', label: 'Sửa chữa thiết bị' };
+      if (qTab === 'bao-hong') return { group: 'Bảo trì & Kỹ thuật', label: 'Quản lý Báo hỏng' };
+      if (qTab === 'report') return { group: 'Bảo trì & Kỹ thuật', label: 'Báo cáo sửa chữa' };
+    }
     return (
       ROUTE_TITLES.find((item) => item.match(location.pathname)) || {
         group: 'Hệ thống',
         label: 'Trang quản lý',
       }
     );
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   const handleLogout = () => {
     logout();
@@ -543,7 +556,9 @@ export default function Layout() {
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = item.matchPaths
+                  const isActive = item.isActive
+                    ? item.isActive({ pathname: location.pathname, search: location.search })
+                    : item.matchPaths
                     ? item.matchPaths.some(
                         (mp) => location.pathname === mp || location.pathname.startsWith(mp + '/')
                       )
