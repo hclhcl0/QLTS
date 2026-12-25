@@ -752,6 +752,12 @@ export function buildCnttPresetFilters(query: Record<string, any>): any[] {
       ],
     });
   }
+  if (query?.requiresPeriodicMaintenance === '1' || query?.requiresPeriodicMaintenance === 'true') {
+    filters.push({ requiresPeriodicMaintenance: true });
+  }
+  if (query?.requiresCalibration === '1' || query?.requiresCalibration === 'true') {
+    filters.push({ requiresCalibration: true });
+  }
   return filters;
 }
 
@@ -1268,6 +1274,7 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
       fundingSource: fundingSource || 'Nguồn ngân sách nhà nước cấp',
       decisionNumber: decisionNumber || null,
       ...buildVoucherDataFromBody(req.body, true, req.user?.fullName || req.user?.username),
+      ...buildScheduleFlagsFromBody(req.body, true),
       note: note || null,
       qrCode: uuidv4()
     };
@@ -1279,6 +1286,31 @@ router.post('/', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNT
     res.status(400).json({ error: 'Lỗi khi tạo mới tài sản' });
   }
 });
+
+function buildScheduleFlagsFromBody(body: Record<string, any>, isCreate: boolean): Record<string, any> {
+  const result: Record<string, any> = {};
+  if (isCreate || body.requiresPeriodicMaintenance !== undefined) {
+    result.requiresPeriodicMaintenance = Boolean(body.requiresPeriodicMaintenance);
+  }
+  if (isCreate || body.maintenanceCycleMonths !== undefined) {
+    const val = body.maintenanceCycleMonths;
+    result.maintenanceCycleMonths =
+      val !== '' && val !== null && val !== undefined && !isNaN(parseInt(val, 10))
+        ? parseInt(val, 10)
+        : null;
+  }
+  if (isCreate || body.requiresCalibration !== undefined) {
+    result.requiresCalibration = Boolean(body.requiresCalibration);
+  }
+  if (isCreate || body.calibrationCycleMonths !== undefined) {
+    const val = body.calibrationCycleMonths;
+    result.calibrationCycleMonths =
+      val !== '' && val !== null && val !== undefined && !isNaN(parseInt(val, 10))
+        ? parseInt(val, 10)
+        : null;
+  }
+  return result;
+}
 
 router.put('/:id', requireAuth, async (req: any, res) => {
   try {
@@ -1312,6 +1344,7 @@ router.put('/:id', requireAuth, async (req: any, res) => {
 
     const data: any = {
       ...buildVoucherDataFromBody(req.body, false, req.user?.fullName || req.user?.username),
+      ...buildScheduleFlagsFromBody(req.body, false),
     };
     if (assetCode !== undefined) data.assetCode = assetCode.trim();
     if (oldAssetCode !== undefined) data.oldAssetCode = oldAssetCode ? oldAssetCode.trim() : null;

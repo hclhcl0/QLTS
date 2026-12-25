@@ -39,6 +39,8 @@ import {
   Loader2,
   ClipboardCheck,
   Save,
+  CalendarClock,
+  Award,
 } from 'lucide-react';
 
 interface AssetQuickDrawerProps {
@@ -218,6 +220,18 @@ export default function AssetQuickDrawer({
                     <span className="inline-flex items-center gap-1">
                       <Layers className="w-3.5 h-3.5 text-slate-400" />
                       {asset.category.name}
+                    </span>
+                  )}
+                  {asset.requiresPeriodicMaintenance && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-200 bg-emerald-50 text-emerald-700">
+                      <CalendarClock className="w-3 h-3" />
+                      Bảo trì {asset.maintenanceCycleMonths || 6}T
+                    </span>
+                  )}
+                  {asset.requiresCalibration && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-blue-200 bg-blue-50 text-blue-700">
+                      <Award className="w-3 h-3" />
+                      Hiệu chuẩn {asset.calibrationCycleMonths || 12}T
                     </span>
                   )}
                 </div>
@@ -506,11 +520,11 @@ export default function AssetQuickDrawer({
 
         {/* Drawer Sticky Footer */}
         {asset && (
-          <div className="px-4 py-3 border-t border-slate-200/80 bg-white grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0">
+          <div className="px-4 py-3 border-t border-slate-200/80 bg-white flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate(`/assets/${asset.id}`)}
-              className="sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
+              className="flex-1 min-w-[120px] flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               <span>Hồ sơ đầy đủ</span>
@@ -535,6 +549,26 @@ export default function AssetQuickDrawer({
             >
               <Wrench className="w-3.5 h-3.5 shrink-0" />
               <span>Báo hỏng</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate(`/planned-maintenance?assetId=${asset.id}`)}
+              title="Lập lịch bảo trì định kỳ"
+              className="flex items-center justify-center gap-1 px-2.5 py-2 border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-800 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
+            >
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              <span>Bảo trì</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate(`/calibration?assetId=${asset.id}`)}
+              title="Tạo phiếu hiệu chuẩn / kiểm định"
+              className="flex items-center justify-center gap-1 px-2.5 py-2 border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-800 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer"
+            >
+              <Award className="w-3.5 h-3.5 shrink-0" />
+              <span>Kiểm định</span>
             </button>
 
             <button

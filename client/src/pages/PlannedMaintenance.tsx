@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Plus, AlertTriangle, CheckCircle2, Clock, Calendar, 
   Search, Printer, DollarSign, FileText, CheckCircle, XCircle, Users,
   Layers, ShieldCheck, Sparkles, Download, Edit3, Trash2, CalendarCheck,
-  Building2, UserCheck, Wrench, RefreshCw, X, ChevronRight, Check, Eye,
-  CheckSquare, Square, MapPin, User
+  Building2, UserCheck, Wrench, RefreshCw, X, ChevronRight, ChevronDown, Check, Eye,
+  CheckSquare, Square, MapPin, User, CalendarClock
 } from 'lucide-react';
 import { apiGet, apiPost, apiPut, apiDelete } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,6 +18,8 @@ import AssetPickerTable from '../components/ui/AssetPickerTable';
 
 export default function PlannedMaintenance() {
   const { user } = useAuth();
+  const canCreateOrEdit = user?.role !== 'VIEWER';
+  const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
   const {
@@ -30,6 +33,8 @@ export default function PlannedMaintenance() {
   } = useTablePrefs('planned_maintenance');
   const [records, setRecords] = useState<PlannedMaintenanceType[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [requiredAssets, setRequiredAssets] = useState<Asset[]>([]);
+  const [showRequiredPanel, setShowRequiredPanel] = useState(true);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -58,10 +63,18 @@ export default function PlannedMaintenance() {
   );
 
   // Cascading Selection State in Create Modal
+  const defaultUnitForRole: 'DUOC' | 'CNTT' | 'TCHC' | 'ALL' =
+    user?.role === 'MANAGER_CNTT'
+      ? 'CNTT'
+      : user?.role === 'MANAGER_TCHC'
+      ? 'TCHC'
+      : user?.role === 'MANAGER_DUOC'
+      ? 'DUOC'
+      : 'ALL';
   const [selectedDeptForCreate, setSelectedDeptForCreate] = useState<string>(
     user?.role === 'DEPARTMENT' && user.departmentId ? user.departmentId.toString() : '2'
   );
-  const [selectedUnitForCreate, setSelectedUnitForCreate] = useState<'DUOC' | 'CNTT' | 'TCHC' | 'ALL'>('DUOC');
+  const [selectedUnitForCreate, setSelectedUnitForCreate] = useState<'DUOC' | 'CNTT' | 'TCHC' | 'ALL'>(defaultUnitForRole);
   const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>([]);
   const [assetSearch, setAssetSearch] = useState('');
 
@@ -105,11 +118,12 @@ export default function PlannedMaintenance() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [rRes, aRes, dRes, sRes] = await Promise.allSettled([
+      const [rRes, aRes, dRes, sRes, reqRes] = await Promise.allSettled([
         apiGet('/planned-maintenance'),
         apiGet('/assets?limit=10000'),
         apiGet('/departments'),
-        apiGet('/planned-maintenance/stats/summary')
+        apiGet('/planned-maintenance/stats/summary'),
+        apiGet('/planned-maintenance/required-assets'),
       ]);
 
       if (rRes.status === 'fulfilled' && Array.isArray(rRes.value)) setRecords(rRes.value);
@@ -121,6 +135,9 @@ export default function PlannedMaintenance() {
       }
       if (dRes.status === 'fulfilled' && Array.isArray(dRes.value)) setDepartments(dRes.value);
       if (sRes.status === 'fulfilled' && sRes.value) setStats(sRes.value);
+      if (reqRes.status === 'fulfilled' && Array.isArray(reqRes.value)) {
+        setRequiredAssets(reqRes.value);
+      }
     } catch (e) {
       console.error('Error fetching planned maintenance data:', e);
     } finally {
@@ -131,6 +148,18 @@ export default function PlannedMaintenance() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    const assetIdParam = searchParams.get('assetId');
+    if (!assetIdParam || assets.length === 0) return;
+    const found = assets.find((a) => a.id === Number(assetIdParam));
+    if (found) {
+      handleOpenCreate(found);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('assetId');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, assets]);
 
   // Count TBYT per department for intuitive selection
   const deptTbytCounts = useMemo(() => {
@@ -160,22 +189,30 @@ export default function PlannedMaintenance() {
   };
 
   // Open Create Modal
-  const handleOpenCreate = () => {
+  const handleOpenCreate = (preselectedAsset?: Asset) => {
     const today = new Date().toISOString().split('T')[0];
+    const cycle = preselectedAsset?.maintenanceCycleMonths || 6;
     const nextD = new Date();
-    nextD.setMonth(nextD.getMonth() + 6);
+    nextD.setMonth(nextD.getMonth() + cycle);
 
-    const initialDept = user?.departmentId ? user.departmentId.toString() : '2'; // Default Khoa Xét Nghiệm (2) or user's dept
+    const initialDept = preselectedAsset?.departmentId
+      ? preselectedAsset.departmentId.toString()
+      : user?.departmentId
+      ? user.departmentId.toString()
+      : '2';
+    const initialUnit: 'DUOC' | 'CNTT' | 'TCHC' | 'ALL' =
+      (preselectedAsset?.managingUnit as any) || defaultUnitForRole;
+
     setSelectedDeptForCreate(initialDept);
-    setSelectedUnitForCreate('DUOC');
-    setSelectedAssetIds([]);
-    setAssetSearch('');
+    setSelectedUnitForCreate(initialUnit);
+    setSelectedAssetIds(preselectedAsset ? [preselectedAsset.id] : []);
+    setAssetSearch(preselectedAsset ? preselectedAsset.assetCode : '');
 
     setFormData({
-      assetId: '',
+      assetId: preselectedAsset ? String(preselectedAsset.id) : '',
       maintenanceDate: today,
       nextMaintenanceDate: nextD.toISOString().split('T')[0],
-      cycleMonths: 6,
+      cycleMonths: cycle,
       performedBy: user?.fullName || 'Tổ Kỹ thuật / Kỹ sư bảo dưỡng',
       vendor: 'Trung tâm Bảo trì & Dịch vụ Kỹ thuật Thiết bị',
       planContent: 'Bảo dưỡng định kỳ: Vệ sinh máy, kiểm tra nguồn điện, hiệu chỉnh độ ổn định, bôi trơn linh kiện chuyển động',
@@ -367,20 +404,6 @@ export default function PlannedMaintenance() {
     });
   }, [records, activeTab, resultFilter, deptFilter, unitFilter, search]);
 
-  if (user && user.role !== 'ADMIN' && user.role !== 'MANAGER_DUOC' && user.role !== 'DEPARTMENT') {
-    return (
-      <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 shadow-sm max-w-lg mx-auto my-12">
-        <div className="w-14 h-14 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <AlertTriangle className="w-7 h-7" />
-        </div>
-        <h2 className="text-lg font-bold text-slate-900">Không có quyền truy cập</h2>
-        <p className="text-sm text-slate-500 mt-2">
-          Chức năng Quản lý Kế hoạch Bảo trì định kỳ không áp dụng cho tài khoản này.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4 pb-12">
       {/* 1. COMPACT HEADER */}
@@ -423,14 +446,16 @@ export default function PlannedMaintenance() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            onClick={handleOpenCreate}
-            title="Lập kế hoạch bảo trì định kỳ mới"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 shadow-xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm lịch</span>
-          </button>
+          {canCreateOrEdit && (
+            <button
+              onClick={() => handleOpenCreate()}
+              title="Lập kế hoạch bảo trì định kỳ mới"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 shadow-xs transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm lịch</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -527,6 +552,79 @@ export default function PlannedMaintenance() {
               <option value="FAIL">Không đạt</option>
             </select>
           </div>
+        </div>
+      )}
+
+      {/* 3. FLAGGED ASSETS REQUIRING PERIODIC MAINTENANCE */}
+      {activeTab !== 'PRINT' && requiredAssets.length > 0 && (
+        <div className="print:hidden bg-white rounded-2xl border border-emerald-200/80 shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowRequiredPanel((v) => !v)}
+            className="w-full px-4 py-2.5 bg-emerald-50/70 hover:bg-emerald-50 flex items-center justify-between gap-2 text-left transition cursor-pointer rounded-md"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarClock className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span className="font-heading text-xs font-bold text-emerald-950 truncate">
+                Thiết bị cần Bảo trì định kỳ theo phân loại ({requiredAssets.length})
+              </span>
+              <span className="hidden sm:inline text-[11px] text-emerald-700">
+                — Căn cứ cờ "Cần Bảo trì định kỳ" trên hồ sơ thiết bị
+              </span>
+            </div>
+            <ChevronDown className={`w-4 h-4 text-emerald-700 shrink-0 transition-transform ${showRequiredPanel ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showRequiredPanel && (
+            <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 border-t border-emerald-100">
+              {requiredAssets.map((ra: any) => {
+                const latest = records.find((r) => r.assetId === ra.id) || ra.plannedMaintenances?.[0];
+                const isOverdueItem = latest?.nextMaintenanceDate && new Date(latest.nextMaintenanceDate) < now;
+                return (
+                  <div key={ra.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-[10px] font-bold">
+                          {ra.assetCode}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          !latest
+                            ? 'bg-amber-100 text-amber-800'
+                            : isOverdueItem
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}>
+                          {!latest
+                            ? 'Chưa lập lịch'
+                            : isOverdueItem
+                            ? 'Quá hạn'
+                            : `Hạn tới: ${new Date(latest.nextMaintenanceDate).toLocaleDateString('vi-VN')}`}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-xs text-slate-900 mt-1 line-clamp-1" title={ra.name}>
+                        {ra.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                        <span className="truncate">{ra.department?.name || 'CDC'}</span>
+                        <span className="font-semibold text-emerald-700 shrink-0">
+                          Chu kỳ {ra.maintenanceCycleMonths || 6} tháng
+                        </span>
+                      </div>
+                    </div>
+                    {canCreateOrEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreate(ra)}
+                        className="w-full py-1.5 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        Lập lịch bảo trì
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -979,35 +1077,29 @@ export default function PlannedMaintenance() {
 
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">Khối danh mục tài sản</label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedUnitForCreate('DUOC');
-                          setSelectedAssetIds([]);
-                        }}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
-                          selectedUnitForCreate === 'DUOC'
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        Khối TBYT (Dược)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedUnitForCreate('ALL');
-                          setSelectedAssetIds([]);
-                        }}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
-                          selectedUnitForCreate === 'ALL'
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        Tất cả tài sản
-                      </button>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {[
+                        { key: 'ALL', label: 'Tất cả' },
+                        { key: 'DUOC', label: 'TBYT (Dược)' },
+                        { key: 'CNTT', label: 'Tổ CNTT' },
+                        { key: 'TCHC', label: 'Phòng TCHC' },
+                      ].map((u) => (
+                        <button
+                          key={u.key}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUnitForCreate(u.key as any);
+                            setSelectedAssetIds([]);
+                          }}
+                          className={`px-2 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                            selectedUnitForCreate === u.key
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {u.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>

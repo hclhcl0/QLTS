@@ -81,6 +81,33 @@ function cleanupUploadedFiles(files?: Express.Multer.File[]) {
   }
 }
 
+const ALLOWED_REPAIR_CATEGORIES = new Set([
+  'SUA_CHUA_PHAN_CUNG',
+  'SUA_CHUA_PHAN_MEM',
+  'THAY_THE_LINH_KIEN',
+  'BAO_DUONG_KHAC_PHUC',
+  'SUA_CHUA_LON_GUI_HANG',
+]);
+
+const REPAIR_CATEGORY_LABEL_MAP: Record<string, string> = {
+  SUA_CHUA_PHAN_CUNG: 'Sửa chữa phần cứng / Thiết bị',
+  SUA_CHUA_PHAN_MEM: 'Sửa chữa phần mềm / Hệ thống / Mạng',
+  THAY_THE_LINH_KIEN: 'Thay thế linh kiện / Vật tư tiêu hao',
+  BAO_DUONG_KHAC_PHUC: 'Bảo dưỡng & Khắc phục sự cố tại chỗ',
+  SUA_CHUA_LON_GUI_HANG: 'Sửa chữa lớn / Gửi hãng - Công ty xử lý',
+};
+
+function normalizeRepairSource(value?: unknown): 'THEO_HOP_DONG' | 'NGOAI_HOP_DONG' {
+  const s = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return s === 'THEO_HOP_DONG' ? 'THEO_HOP_DONG' : 'NGOAI_HOP_DONG';
+}
+
+function normalizeRepairCategory(value?: unknown, issueType?: unknown): string {
+  const s = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (ALLOWED_REPAIR_CATEGORIES.has(s)) return s;
+  return issueType === 'SOFTWARE' ? 'SUA_CHUA_PHAN_MEM' : 'SUA_CHUA_PHAN_CUNG';
+}
+
 // GET /api/maintenance/stats/periodic - Báo cáo thống kê định kỳ tháng, quý, năm
 router.get('/stats/periodic', requireAuth, async (req: any, res) => {
   try {
@@ -131,6 +158,13 @@ router.get('/stats/periodic', requireAuth, async (req: any, res) => {
       TCHC: { name: 'Phòng TCHC', count: 0, cost: 0, completed: 0 }
     };
 
+    // Group by Repair Source (Theo hợp đồng vs Ngoài hợp đồng)
+    const byRepairSource = {
+      THEO_HOP_DONG: { source: 'THEO_HOP_DONG', name: 'Theo hợp đồng ký với công ty', count: 0, cost: 0, completed: 0 },
+      NGOAI_HOP_DONG: { source: 'NGOAI_HOP_DONG', name: 'Nguồn ngoài hợp đồng', count: 0, cost: 0, completed: 0 },
+    };
+    const categoryStatsMap = new Map<string, { category: string; name: string; count: number; cost: number; completed: number }>();
+
     filtered.forEach(r => {
       const unit = ((r as any).managingUnit || (r.asset as any)?.managingUnit || 'CNTT') as keyof typeof byUnit;
       if (byUnit[unit]) {
@@ -138,6 +172,24 @@ router.get('/stats/periodic', requireAuth, async (req: any, res) => {
         byUnit[unit].cost += (r.repairCost || 0);
         if (r.status === 'COMPLETED') byUnit[unit].completed++;
       }
+
+      const src = normalizeRepairSource((r as any).repairSource);
+      byRepairSource[src].count++;
+      byRepairSource[src].cost += (r.repairCost || 0);
+      if (r.status === 'COMPLETED') byRepairSource[src].completed++;
+
+      const cat = normalizeRepairCategory((r as any).repairCategory, r.issueType);
+      const catEntry = categoryStatsMap.get(cat) || {
+        category: cat,
+        name: REPAIR_CATEGORY_LABEL_MAP[cat] || cat,
+        count: 0,
+        cost: 0,
+        completed: 0,
+      };
+      catEntry.count++;
+      catEntry.cost += (r.repairCost || 0);
+      if (r.status === 'COMPLETED') catEntry.completed++;
+      categoryStatsMap.set(cat, catEntry);
     });
 
     // Group by Department
@@ -159,6 +211,8 @@ router.get('/stats/periodic', requireAuth, async (req: any, res) => {
       period: { year, month: month || null, quarter: quarter || null },
       summary: { total, distinctAssetCount, completed, inProgress, pending, totalCost },
       byUnit: Object.values(byUnit),
+      byRepairSource: Object.values(byRepairSource),
+      byRepairCategory: Array.from(categoryStatsMap.values()),
       byDepartment: Array.from(deptMap.values()),
       records: filtered
     });
@@ -170,13 +224,20 @@ router.get('/stats/periodic', requireAuth, async (req: any, res) => {
 
 // GET /api/maintenance - Danh sách yêu cầu với bộ lọc
 router.get('/', requireAuth, async (req: any, res) => {
-  const { departmentId, status, priority, managingUnit, assetId } = req.query;
+  const { departmentId, status, priority, managingUnit, assetId, repairSource, repairCategory, phase } = req.query;
   const where: any = {};
 
   if (departmentId && departmentId !== 'ALL') where.departmentId = parseInt(departmentId);
   if (status && status !== 'ALL') where.status = status;
   if (priority && priority !== 'ALL') where.priority = priority;
   if (assetId) where.assetId = parseInt(assetId);
+  if (repairSource && repairSource !== 'ALL') where.repairSource = String(repairSource);
+  if (repairCategory && repairCategory !== 'ALL') where.repairCategory = String(repairCategory);
+  if (phase === 'BAO_HONG') {
+    where.status = 'PENDING';
+  } else if (phase === 'SUA_CHUA') {
+    where.status = { in: ['IN_PROGRESS', 'COMPLETED', 'REJECTED'] };
+  }
 
   // Enforce role-based scoping
   let enforcedUnit = managingUnit;
@@ -269,6 +330,17 @@ router.post('/', requireAuth, handleMaintenanceUpload, async (req: any, res) => 
       cannotOpenUltraView,
       priority,
       managingUnit,
+      repairSource,
+      contractNumber,
+      repairCategory,
+      maintenanceType,
+      repairVendor,
+      repairCost,
+      technicianName,
+      replacementParts,
+      fundingSource,
+      decisionNumber,
+      status: requestedStatus,
     } = req.body;
 
     const cleanRequestedBy = String(requestedBy || '').trim();
@@ -322,6 +394,14 @@ router.post('/', requireAuth, handleMaintenanceUpload, async (req: any, res) => 
     const attachmentUrls = uploadedFiles.map((f) => `/uploads/maintenance/${path.basename(f.path)}`);
     const savedFilePaths = uploadedFiles.map((f) => f.path);
 
+    const canDirectProcess = ['ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'].includes(req.user?.role || '');
+    const initialStatus =
+      canDirectProcess && (requestedStatus === 'IN_PROGRESS' || requestedStatus === 'COMPLETED')
+        ? requestedStatus
+        : 'PENDING';
+    const cleanSource = normalizeRepairSource(repairSource);
+    const cleanCategory = normalizeRepairCategory(repairCategory, normalizedIssueType);
+
     const request = await prisma.maintenanceRequest.create({
       data: {
         assetId: parsedAssetId,
@@ -335,16 +415,27 @@ router.post('/', requireAuth, handleMaintenanceUpload, async (req: any, res) => 
         ultraViewPass: cleanUvPass || null,
         attachments: attachmentUrls.length > 0 ? JSON.stringify(attachmentUrls) : null,
         priority: priority || 'MEDIUM',
-        status: 'PENDING',
+        status: initialStatus,
         managingUnit: finalManagingUnit,
+        maintenanceType: maintenanceType || 'SUA_CHUA',
+        repairSource: cleanSource,
+        contractNumber: contractNumber ? String(contractNumber).trim() : null,
+        repairCategory: cleanCategory,
+        repairVendor: repairVendor ? String(repairVendor).trim() : null,
+        repairCost: repairCost !== undefined && repairCost !== '' ? parseFloat(repairCost) : null,
+        technicianName: technicianName ? String(technicianName).trim() : (initialStatus !== 'PENDING' ? req.user?.fullName || null : null),
+        replacementParts: replacementParts ? String(replacementParts).trim() : null,
+        fundingSource: fundingSource ? String(fundingSource).trim() : null,
+        decisionNumber: decisionNumber ? String(decisionNumber).trim() : null,
+        completedDate: initialStatus === 'COMPLETED' ? new Date() : null,
         requestDate: new Date(),
       },
     });
 
-    // Update asset status to BAO_TRI
+    // Update asset status appropriately
     await prisma.asset.update({
       where: { id: parsedAssetId },
-      data: { status: 'BAO_TRI' },
+      data: { status: initialStatus === 'COMPLETED' ? 'DANG_SU_DUNG' : 'BAO_TRI' },
     });
 
     // Gửi thông báo Telegram (bất đồng bộ, không chặn response)
@@ -398,7 +489,7 @@ router.put('/:id/process', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'M
     const { 
       status, technicianName, repairCost, repairVendor, repairNote,
       fundingSource, decisionNumber, servicePackage, replacementParts, acceptanceMembers,
-      deviceStatusAfter, completedDate
+      deviceStatusAfter, completedDate, repairSource, contractNumber, repairCategory, maintenanceType
     } = req.body;
 
     const currentReq = await prisma.maintenanceRequest.findUnique({
@@ -423,7 +514,11 @@ router.put('/:id/process', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'M
       servicePackage: servicePackage !== undefined ? servicePackage : (currentReq as any).servicePackage,
       replacementParts: replacementParts !== undefined ? replacementParts : (currentReq as any).replacementParts,
       acceptanceMembers: acceptanceMembers !== undefined ? acceptanceMembers : (currentReq as any).acceptanceMembers,
-      deviceStatusAfter: deviceStatusAfter !== undefined ? deviceStatusAfter : (currentReq as any).deviceStatusAfter
+      deviceStatusAfter: deviceStatusAfter !== undefined ? deviceStatusAfter : (currentReq as any).deviceStatusAfter,
+      repairSource: repairSource !== undefined ? normalizeRepairSource(repairSource) : ((currentReq as any).repairSource || 'NGOAI_HOP_DONG'),
+      contractNumber: contractNumber !== undefined ? (contractNumber ? String(contractNumber).trim() : null) : (currentReq as any).contractNumber,
+      repairCategory: repairCategory !== undefined ? normalizeRepairCategory(repairCategory, currentReq.issueType) : ((currentReq as any).repairCategory || 'SUA_CHUA_PHAN_CUNG'),
+      maintenanceType: maintenanceType !== undefined ? maintenanceType : ((currentReq as any).maintenanceType || 'SUA_CHUA'),
     };
 
     if (status === 'COMPLETED') {
@@ -503,7 +598,8 @@ router.put('/:id', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_C
       priority, status, repairCost, repairVendor, repairNote,
       technicianName, maintenanceType, servicePackage, replacementParts,
       acceptanceMembers, fundingSource, decisionNumber, deviceStatusAfter,
-      requestDate, completedDate, managingUnit
+      requestDate, completedDate, managingUnit,
+      repairSource, contractNumber, repairCategory
     } = req.body;
 
     const data: any = {};
@@ -524,6 +620,9 @@ router.put('/:id', requireAuth, requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_C
     if (repairNote !== undefined) data.repairNote = repairNote;
     if (technicianName !== undefined) data.technicianName = technicianName;
     if (maintenanceType !== undefined) data.maintenanceType = maintenanceType;
+    if (repairSource !== undefined) data.repairSource = normalizeRepairSource(repairSource);
+    if (contractNumber !== undefined) data.contractNumber = contractNumber ? String(contractNumber).trim() : null;
+    if (repairCategory !== undefined) data.repairCategory = normalizeRepairCategory(repairCategory, issueType ?? existing.issueType);
     if (servicePackage !== undefined) data.servicePackage = servicePackage;
     if (replacementParts !== undefined) data.replacementParts = replacementParts;
     if (acceptanceMembers !== undefined) data.acceptanceMembers = acceptanceMembers;

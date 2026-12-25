@@ -441,21 +441,13 @@ export default function Layout() {
 
   const moduleTabs = useMemo(() => {
     const p = location.pathname;
-    const canCalibrate =
-      user?.role === 'ADMIN' ||
-      user?.role === 'VIEWER' ||
-      user?.role === 'MANAGER_DUOC' ||
-      user?.role === 'DEPARTMENT';
 
     if (p.startsWith('/maintenance') || p.startsWith('/planned-maintenance') || p.startsWith('/calibration')) {
-      const tabs: NavItem[] = [
+      return [
         { to: '/maintenance', label: 'Báo hỏng & Sửa chữa', icon: Wrench },
+        { to: '/planned-maintenance', label: 'Bảo trì định kỳ', icon: CalendarClock },
+        { to: '/calibration', label: 'Hiệu chuẩn / Kiểm định', icon: Award },
       ];
-      if (canCalibrate) {
-        tabs.push({ to: '/planned-maintenance', label: 'Bảo trì định kỳ', icon: CalendarClock });
-        tabs.push({ to: '/calibration', label: 'Hiệu chuẩn / Kiểm định', icon: Award });
-      }
-      return tabs;
     }
 
     if (p.startsWith('/depreciation') || p.startsWith('/disposals')) {

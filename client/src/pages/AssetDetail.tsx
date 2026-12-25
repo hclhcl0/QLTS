@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Edit, Download, Printer, QrCode, Wrench, ArrowRightLeft, Award, TrendingDown, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Edit, Download, Printer, QrCode, Wrench, ArrowRightLeft, Award, TrendingDown, CheckCircle2, CalendarClock } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiGet } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,6 +9,7 @@ import HardwareSpecsGrid from '../components/HardwareSpecsGrid';
 import StockVoucherDisplayGrid from '../components/StockVoucherDisplayGrid';
 import { formatHardwareSpecsSummary, hasHardwareSpecs } from '../utils/hardwareSpecs';
 import { hasStockVoucherInfo } from '../utils/stockVoucher';
+import { getRepairCategoryMeta, getRepairSourceMeta } from '../utils/repairMeta';
 
 export default function AssetDetail() {
   const { user } = useAuth();
@@ -306,6 +307,52 @@ export default function AssetDetail() {
                   </div>
                 </div>
 
+                <div className="border-t border-slate-100 pt-5 space-y-2.5">
+                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    Chế độ Bảo trì định kỳ &amp; Hiệu chuẩn / Kiểm định
+                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {asset.requiresPeriodicMaintenance ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold">
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          <span>Cần Bảo trì định kỳ · {asset.maintenanceCycleMonths || 6} tháng/lần</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white text-slate-500 border border-slate-200 text-xs">
+                          Không gắn cờ Bảo trì định kỳ
+                        </span>
+                      )}
+                      {asset.requiresCalibration ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold">
+                          <Award className="w-3.5 h-3.5" />
+                          <span>Cần Hiệu chuẩn / KĐ · {asset.calibrationCycleMonths || 12} tháng/lần</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white text-slate-500 border border-slate-200 text-xs">
+                          Không gắn cờ Hiệu chuẩn / KĐ
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/planned-maintenance?assetId=${asset.id}`)}
+                        className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold cursor-pointer transition"
+                      >
+                        Lập lịch bảo trì
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/calibration?assetId=${asset.id}`)}
+                        className="px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-[11px] font-semibold cursor-pointer transition"
+                      >
+                        Tạo phiếu HC / KĐ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="border-t border-slate-100 pt-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -401,13 +448,23 @@ export default function AssetDetail() {
                 <div className="text-center py-10 text-slate-400 text-sm">Thiết bị chưa có yêu cầu sửa chữa nào.</div>
               ) : (
                 <div className="space-y-4">
-                  {asset.maintenanceRequests.map((m: any) => (
+                  {asset.maintenanceRequests.map((m: any) => {
+                    const srcMeta = getRepairSourceMeta(m.repairSource);
+                    const catMeta = getRepairCategoryMeta(m.repairCategory, m.issueType);
+                    return (
                     <div key={m.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-sm text-slate-900">{m.issueDescription}</span>
-                            {m.issueType === 'SOFTWARE' && (
+                            <span className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${srcMeta.badgeClass}`}>
+                              {srcMeta.label}
+                              {m.repairSource === 'THEO_HOP_DONG' && m.contractNumber ? ` · HĐ: ${m.contractNumber}` : ''}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${catMeta.badgeClass}`}>
+                              {catMeta.label}
+                            </span>
+                            {m.issueType === 'SOFTWARE' && !m.repairCategory && (
                               <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold">
                                 💻 Lỗi phần mềm
                               </span>
@@ -492,7 +549,8 @@ export default function AssetDetail() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

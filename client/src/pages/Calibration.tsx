@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Plus, AlertTriangle, CheckCircle2, Clock, Award, Building, Calendar, 
   Search, Printer, DollarSign, FileText, CheckCircle, XCircle, Users,
-  Layers, ShieldCheck, Sparkles, Download, Edit3, Trash2, Building2
+  Layers, ShieldCheck, Sparkles, Download, Edit3, Trash2, Building2, ChevronDown
 } from 'lucide-react';
 import { apiGet, apiPost, apiPut, apiDelete, apiDownload } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,12 +15,17 @@ import RowActionMenu from '../components/ui/RowActionMenu';
 
 export default function Calibration() {
   const { user } = useAuth();
-  const canEdit = user?.role === 'ADMIN' || user?.role === 'MANAGER_DUOC';
+  const canEdit = ['ADMIN', 'MANAGER_DUOC', 'MANAGER_TCHC', 'MANAGER_CNTT'].includes(
+    user?.role || ''
+  );
+  const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
   const confirm = useConfirm();
   const { density, setDensity, cellPy, headPy } = useTablePrefs('calibration');
   const [records, setRecords] = useState<CalibrationRecord[]>([]);
   const [medicalAssets, setMedicalAssets] = useState<Asset[]>([]);
+  const [requiredAssets, setRequiredAssets] = useState<Asset[]>([]);
+  const [showRequiredPanel, setShowRequiredPanel] = useState(true);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -81,15 +87,19 @@ export default function Calibration() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [cRes, aRes, statRes] = await Promise.allSettled([
+      const [cRes, aRes, statRes, reqRes] = await Promise.allSettled([
         apiGet('/calibrations'),
-        apiGet('/assets?managingUnit=DUOC&limit=5000'),
-        apiGet('/calibrations/stats/summary')
+        apiGet('/assets?limit=5000'),
+        apiGet('/calibrations/stats/summary'),
+        apiGet('/calibrations/required-assets'),
       ]);
 
       if (cRes.status === 'fulfilled' && Array.isArray(cRes.value)) setRecords(cRes.value);
       if (aRes.status === 'fulfilled' && aRes.value?.assets) setMedicalAssets(aRes.value.assets);
       if (statRes.status === 'fulfilled') setStats(statRes.value);
+      if (reqRes.status === 'fulfilled' && Array.isArray(reqRes.value)) {
+        setRequiredAssets(reqRes.value);
+      }
     } catch (e) {
       console.error('Error fetching calibrations:', e);
     } finally {
@@ -100,6 +110,35 @@ export default function Calibration() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const openCreateModalWithAsset = (asset?: Asset) => {
+    const today = new Date().toISOString().split('T')[0];
+    const cycleMonths = asset?.calibrationCycleMonths || 12;
+    const nextD = new Date();
+    nextD.setMonth(nextD.getMonth() + cycleMonths);
+    setFormData((prev) => ({
+      ...prev,
+      assetId: asset ? String(asset.id) : '',
+      departmentLocation: asset?.department?.name
+        ? `${asset.department.name}${asset.location ? ` - ${asset.location}` : ''}`
+        : prev.departmentLocation,
+      calibrationDate: prev.calibrationDate || today,
+      nextCalibrationDate: nextD.toISOString().split('T')[0],
+    }));
+    setShowModal(true);
+  };
+
+  useEffect(() => {
+    const assetIdParam = searchParams.get('assetId');
+    if (!assetIdParam || medicalAssets.length === 0) return;
+    const found = medicalAssets.find((a) => a.id === Number(assetIdParam));
+    if (found) {
+      openCreateModalWithAsset(found);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('assetId');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, medicalAssets]);
 
   // Filter medical assets for Edit Modal - ALWAYS include editingRecord's asset so it maps perfectly
   const editMedicalAssets = useMemo(() => {
@@ -276,10 +315,16 @@ export default function Calibration() {
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="font-heading text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Hiệu Chuẩn, Kiểm Định &amp; Kiểm Xạ TBYT
+              Hiệu Chuẩn, Kiểm Định &amp; Kiểm Xạ Thiết Bị
             </h1>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-              Khoa Dược - VTYT
+              {user?.role === 'MANAGER_CNTT'
+                ? 'Tổ CNTT'
+                : user?.role === 'MANAGER_TCHC'
+                ? 'Phòng TCHC'
+                : user?.role === 'MANAGER_DUOC'
+                ? 'Khoa Dược - VTYT'
+                : 'Chuẩn ISO 17025 / An toàn'}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -309,7 +354,7 @@ export default function Calibration() {
           
           {canEdit && (
             <button 
-              onClick={() => setShowModal(true)}
+              onClick={() => openCreateModalWithAsset()}
               title="Thêm phiếu kiểm định / hiệu chuẩn"
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 shadow-xs transition cursor-pointer"
             >
@@ -399,6 +444,79 @@ export default function Calibration() {
           </div>
         </div>
       </div>
+
+      {/* 3. FLAGGED ASSETS REQUIRING CALIBRATION / INSPECTION */}
+      {requiredAssets.length > 0 && (
+        <div className="print:hidden bg-white rounded-2xl border border-blue-200/80 shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowRequiredPanel((v) => !v)}
+            className="w-full px-4 py-2.5 bg-blue-50/70 hover:bg-blue-50 flex items-center justify-between gap-2 text-left transition cursor-pointer rounded-md"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Award className="w-4 h-4 text-blue-700 shrink-0" />
+              <span className="font-heading text-xs font-bold text-blue-950 truncate">
+                Thiết bị cần Hiệu chuẩn / Kiểm định theo phân loại ({requiredAssets.length})
+              </span>
+              <span className="hidden sm:inline text-[11px] text-blue-700">
+                — Căn cứ cờ "Cần Hiệu chuẩn / Kiểm định" trên hồ sơ thiết bị
+              </span>
+            </div>
+            <ChevronDown className={`w-4 h-4 text-blue-700 shrink-0 transition-transform ${showRequiredPanel ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showRequiredPanel && (
+            <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 border-t border-blue-100">
+              {requiredAssets.map((ra: any) => {
+                const latest = records.find((r) => r.assetId === ra.id) || ra.calibrations?.[0];
+                const isExpired = latest?.nextCalibrationDate && new Date(latest.nextCalibrationDate) < new Date();
+                return (
+                  <div key={ra.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-mono text-[10px] font-bold">
+                          {ra.assetCode}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          !latest
+                            ? 'bg-amber-100 text-amber-800'
+                            : isExpired
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}>
+                          {!latest
+                            ? 'Chưa từng KĐ'
+                            : isExpired
+                            ? 'Hết hạn KĐ'
+                            : `Hạn tới: ${new Date(latest.nextCalibrationDate).toLocaleDateString('vi-VN')}`}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-xs text-slate-900 mt-1 line-clamp-1" title={ra.name}>
+                        {ra.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                        <span className="truncate">{ra.department?.name || 'CDC'}</span>
+                        <span className="font-semibold text-blue-700 shrink-0">
+                          Chu kỳ {ra.calibrationCycleMonths || 12} tháng
+                        </span>
+                      </div>
+                    </div>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => openCreateModalWithAsset(ra)}
+                        className="w-full py-1.5 px-2.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        Tạo phiếu HC
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 4. DATA TABLE */}
       <div className="print:hidden">
@@ -726,7 +844,7 @@ export default function Calibration() {
                 <h3 className="font-bold text-base text-slate-900">Thêm Hồ Sơ Hiệu Chuẩn / Kiểm Định TBYT</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Khoa Dược - VTYT theo dõi chuẩn ISO 17025</p>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+              <button onClick={() => setShowModal(false)} className="p-1 rounded-md text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
@@ -738,7 +856,7 @@ export default function Calibration() {
                   onChange={e => setFormData({ ...formData, assetId: e.target.value })}
                   className="w-full p-2.5 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 outline-none font-medium"
                 >
-                  <option value="">-- Chọn thiết bị trong danh mục Khoa Dược --</option>
+                  <option value="">-- Chọn thiết bị thuộc phạm vi quản lý --</option>
                   {medicalAssets.map(a => (
                     <option key={a.id} value={a.id}>
                       [{a.assetCode}] {a.name} ({a.department?.name || 'CDC'})
@@ -874,7 +992,7 @@ export default function Calibration() {
                 <h3 className="font-bold text-base text-slate-900">Chỉnh Sửa Hồ Sơ Hiệu Chuẩn / Kiểm Định</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Cập nhật thông tin kỹ thuật, kinh phí, đơn vị kiểm định, kết quả</p>
               </div>
-              <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+              <button onClick={() => setShowEditModal(false)} className="p-1 rounded-md text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
             </div>
 
             <form onSubmit={handleEditSubmit} className="space-y-3.5 text-xs">
@@ -886,7 +1004,7 @@ export default function Calibration() {
                   onChange={e => setEditData({ ...editData, assetId: e.target.value })}
                   className="w-full p-2.5 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 outline-none font-medium"
                 >
-                  <option value="">-- Chọn thiết bị trong danh mục Khoa Dược --</option>
+                  <option value="">-- Chọn thiết bị thuộc phạm vi quản lý --</option>
                   {editMedicalAssets.map(a => (
                     <option key={a.id} value={a.id}>
                       [{a.assetCode}] {a.name} ({a.department?.name || 'CDC'})
@@ -1083,7 +1201,7 @@ export default function Calibration() {
                 <h3 className="font-bold text-base text-slate-900">Xuất Danh Sách Hiệu Chuẩn TBYT</h3>
                 <p className="text-xs text-slate-500 mt-0.5">Tùy chọn sắp xếp theo danh mục chỉ định & thứ tự</p>
               </div>
-              <button onClick={() => setShowExportModal(false)} className="text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
+              <button onClick={() => setShowExportModal(false)} className="p-1 rounded-md text-slate-400 hover:text-slate-600 text-lg cursor-pointer">✕</button>
             </div>
 
             <div className="space-y-4 text-xs">

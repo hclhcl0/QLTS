@@ -15,6 +15,8 @@ import {
   ClipboardList,
   PackagePlus,
   Archive,
+  CalendarClock,
+  Award,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -112,7 +114,11 @@ export default function AssetForm() {
     countryOfOrigin: '',
     specifications: '',
     status: 'DANG_SU_DUNG',
-    note: ''
+    note: '',
+    requiresPeriodicMaintenance: false,
+    maintenanceCycleMonths: '6',
+    requiresCalibration: false,
+    calibrationCycleMonths: '12',
   });
   const [hwSpecs, setHwSpecs] = useState<ComputerHardwareSpecs>({});
   const [manualHardwareToggle, setManualHardwareToggle] = useState<boolean | null>(null);
@@ -204,7 +210,15 @@ export default function AssetForm() {
               countryOfOrigin: assetData.countryOfOrigin || '',
               specifications: assetData.specifications || '',
               status: assetData.status || 'DANG_SU_DUNG',
-              note: assetData.note || ''
+              note: assetData.note || '',
+              requiresPeriodicMaintenance: Boolean(assetData.requiresPeriodicMaintenance),
+              maintenanceCycleMonths: assetData.maintenanceCycleMonths
+                ? String(assetData.maintenanceCycleMonths)
+                : '6',
+              requiresCalibration: Boolean(assetData.requiresCalibration),
+              calibrationCycleMonths: assetData.calibrationCycleMonths
+                ? String(assetData.calibrationCycleMonths)
+                : '12',
             });
             const parsedHw = parseHardwareSpecs(assetData.hardwareSpecs);
             setHwSpecs(parsedHw);
@@ -442,6 +456,14 @@ export default function AssetForm() {
         ...normalizedVouchers,
         assetGroup: formData.managingUnit === 'TCHC' && formData.assetGroup ? formData.assetGroup : null,
         floor: formData.floor || null,
+        requiresPeriodicMaintenance: Boolean(formData.requiresPeriodicMaintenance),
+        maintenanceCycleMonths: formData.requiresPeriodicMaintenance
+          ? (parseInt(formData.maintenanceCycleMonths, 10) || 6)
+          : null,
+        requiresCalibration: Boolean(formData.requiresCalibration),
+        calibrationCycleMonths: formData.requiresCalibration
+          ? (parseInt(formData.calibrationCycleMonths, 10) || 12)
+          : null,
         categoryId: parseInt(formData.categoryId),
         departmentId: parseInt(formData.departmentId),
         bookQuantity: qtyNum,
@@ -1089,6 +1111,76 @@ export default function AssetForm() {
                   onChange={e => setFormData({ ...formData, specifications: e.target.value })}
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <div className={`p-3.5 rounded-2xl border transition-colors ${formData.requiresPeriodicMaintenance ? 'border-emerald-300 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/60'}`}>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.requiresPeriodicMaintenance)}
+                      onChange={e => setFormData({ ...formData, requiresPeriodicMaintenance: e.target.checked })}
+                      className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                        <CalendarClock className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Cần Bảo trì định kỳ</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Thiết bị cần lập kế hoạch bảo dưỡng định kỳ (Server, UPS, Điều hòa, PCCC, Máy XN...)
+                      </p>
+                    </div>
+                  </label>
+                  {formData.requiresPeriodicMaintenance && (
+                    <div className="mt-2.5 pl-6 flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-emerald-900">Chu kỳ:</span>
+                      <select
+                        value={formData.maintenanceCycleMonths}
+                        onChange={e => setFormData({ ...formData, maintenanceCycleMonths: e.target.value })}
+                        className="px-2.5 py-1 border border-emerald-300 rounded-lg text-xs font-semibold bg-white text-emerald-900"
+                      >
+                        <option value="3">3 tháng / lần</option>
+                        <option value="6">6 tháng / lần</option>
+                        <option value="12">12 tháng / lần</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div className={`p-3.5 rounded-2xl border transition-colors ${formData.requiresCalibration ? 'border-blue-300 bg-blue-50/50' : 'border-slate-200 bg-slate-50/60'}`}>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.requiresCalibration)}
+                      onChange={e => setFormData({ ...formData, requiresCalibration: e.target.checked })}
+                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                        <Award className="w-3.5 h-3.5 text-blue-700" />
+                        <span>Cần Hiệu chuẩn / Kiểm định</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Thiết bị bắt buộc hiệu chuẩn ISO 17025, thử nghiệm ATSH hoặc kiểm định an toàn
+                      </p>
+                    </div>
+                  </label>
+                  {formData.requiresCalibration && (
+                    <div className="mt-2.5 pl-6 flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-blue-900">Chu kỳ:</span>
+                      <select
+                        value={formData.calibrationCycleMonths}
+                        onChange={e => setFormData({ ...formData, calibrationCycleMonths: e.target.value })}
+                        className="px-2.5 py-1 border border-blue-300 rounded-lg text-xs font-semibold bg-white text-blue-900"
+                      >
+                        <option value="6">6 tháng / lần</option>
+                        <option value="12">12 tháng / lần</option>
+                        <option value="24">24 tháng / lần</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>

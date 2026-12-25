@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { 
-  Plus, Search, Filter, Wrench, AlertTriangle, CheckCircle, Clock, 
+import {
+  Plus, Search, Filter, Wrench, AlertTriangle, CheckCircle, Clock,
   XCircle, Printer, Building2, Monitor, Stethoscope, Layers, FileText,
   Calendar, DollarSign, User, Phone, CheckCircle2, ChevronRight, BarChart2, Users,
   Download, Edit3, Trash2, Eye, X, Check, MapPin, Settings,
-  Laptop, Camera, Copy, KeyRound, Image as ImageIcon
+  Laptop, Camera, Copy, KeyRound, Image as ImageIcon, CalendarClock, Award
 } from 'lucide-react';
 import { apiGet, apiPut, apiDelete, apiDownload } from '../lib/api';
 import { MaintenanceRequest, Asset, Department, PRIORITY_LABELS } from '../types';
@@ -16,6 +16,13 @@ import DataTableShell, { useTablePrefs } from '../components/ui/DataTableShell';
 import RowActionMenu from '../components/ui/RowActionMenu';
 import AssetPickerTable from '../components/ui/AssetPickerTable';
 import CreateMaintenanceModal from '../components/CreateMaintenanceModal';
+import RepairClassificationFields from '../components/RepairClassificationFields';
+import {
+  REPAIR_CATEGORY_OPTIONS,
+  REPAIR_SOURCE_OPTIONS,
+  getRepairCategoryMeta,
+  getRepairSourceMeta,
+} from '../utils/repairMeta';
 
 function parseAttachments(raw?: string | null): string[] {
   if (!raw) return [];
@@ -34,7 +41,7 @@ export default function Maintenance() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [telegramActive, setTelegramActive] = useState<boolean | null>(null);
-  const [activeTab, setActiveTab] = useState<'LIST' | 'REPORT'>('LIST');
+  const [activeTab, setActiveTab] = useState<'ALL' | 'BAO_HONG' | 'SUA_CHUA' | 'REPORT'>('ALL');
 
   const [requests, setRequests] = useState<MaintenanceRequest[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -52,6 +59,8 @@ export default function Maintenance() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [unitFilter, setUnitFilter] = useState('ALL');
+  const [repairSourceFilter, setRepairSourceFilter] = useState('ALL');
+  const [repairCategoryFilter, setRepairCategoryFilter] = useState('ALL');
   const { density, setDensity, cellPy, headPy } = useTablePrefs('maintenance');
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
@@ -67,6 +76,7 @@ export default function Maintenance() {
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createInitialAssetId, setCreateInitialAssetId] = useState<string | null>(null);
+  const [createInitialMode, setCreateInitialMode] = useState<'REPORT' | 'REPAIR'>('REPORT');
   const [showProcessModal, setShowProcessModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -92,6 +102,9 @@ export default function Maintenance() {
     priority: 'MEDIUM',
     status: 'PENDING',
     maintenanceType: 'SUA_CHUA',
+    repairSource: 'NGOAI_HOP_DONG',
+    contractNumber: '',
+    repairCategory: 'SUA_CHUA_PHAN_CUNG',
     servicePackage: '',
     technicianName: '',
     repairVendor: '',
@@ -117,7 +130,10 @@ export default function Maintenance() {
     decisionNumber: '',
     servicePackage: '',
     replacementParts: '',
-    acceptanceMembers: ''
+    acceptanceMembers: '',
+    repairSource: 'NGOAI_HOP_DONG',
+    contractNumber: '',
+    repairCategory: 'SUA_CHUA_PHAN_CUNG',
   });
 
   // Signatures configuration for Report
@@ -178,7 +194,8 @@ export default function Maintenance() {
     const quickReport = searchParams.get('quickReport');
     if (quickReport === '1') {
       if (user?.role !== 'VIEWER') {
-        setActiveTab('LIST');
+        setActiveTab('BAO_HONG');
+        setCreateInitialMode('REPORT');
         setCreateInitialAssetId(null);
         setShowCreateModal(true);
       }
@@ -192,7 +209,8 @@ export default function Maintenance() {
     if (!preselectId || assets.length === 0) return;
     const match = assets.find((a) => a.id.toString() === preselectId);
     if (match) {
-      setActiveTab('LIST');
+      setActiveTab('BAO_HONG');
+      setCreateInitialMode('REPORT');
       setCreateInitialAssetId(match.id.toString());
       setShowCreateModal(true);
       const next = new URLSearchParams(searchParams);
@@ -296,6 +314,9 @@ export default function Maintenance() {
       priority: req.priority || 'MEDIUM',
       status: req.status || 'PENDING',
       maintenanceType: (req as any).maintenanceType || 'SUA_CHUA',
+      repairSource: (req as any).repairSource || 'NGOAI_HOP_DONG',
+      contractNumber: (req as any).contractNumber || '',
+      repairCategory: (req as any).repairCategory || (req.issueType === 'SOFTWARE' ? 'SUA_CHUA_PHAN_MEM' : 'SUA_CHUA_PHAN_CUNG'),
       servicePackage: (req as any).servicePackage || '',
       technicianName: (req as any).technicianName || '',
       repairVendor: (req as any).repairVendor || '',
@@ -362,6 +383,9 @@ export default function Maintenance() {
     if (unitFilter && unitFilter !== 'ALL') params.append('managingUnit', unitFilter);
     if (statusFilter && statusFilter !== 'ALL') params.append('status', statusFilter);
     if (priorityFilter && priorityFilter !== 'ALL') params.append('priority', priorityFilter);
+    if (repairSourceFilter && repairSourceFilter !== 'ALL') params.append('repairSource', repairSourceFilter);
+    if (repairCategoryFilter && repairCategoryFilter !== 'ALL') params.append('repairCategory', repairCategoryFilter);
+    if (activeTab === 'BAO_HONG' || activeTab === 'SUA_CHUA') params.append('phase', activeTab);
     params.append('sortBy', exportSortBy);
     params.append('sortOrder', exportSortOrder);
 
@@ -387,7 +411,10 @@ export default function Maintenance() {
       decisionNumber: req.decisionNumber || '',
       servicePackage: req.servicePackage || '',
       replacementParts: req.replacementParts || '',
-      acceptanceMembers: req.acceptanceMembers || ''
+      acceptanceMembers: req.acceptanceMembers || '',
+      repairSource: req.repairSource || 'NGOAI_HOP_DONG',
+      contractNumber: req.contractNumber || '',
+      repairCategory: req.repairCategory || (req.issueType === 'SOFTWARE' ? 'SUA_CHUA_PHAN_MEM' : 'SUA_CHUA_PHAN_CUNG'),
     });
     setShowProcessModal(true);
   };
@@ -409,16 +436,28 @@ export default function Maintenance() {
 
   // Filter requests
   const filteredRequests = requests.filter(r => {
+    if (activeTab === 'BAO_HONG' && r.status !== 'PENDING') return false;
+    if (activeTab === 'SUA_CHUA' && r.status === 'PENDING') return false;
+
     const q = search.toLowerCase();
     const searchMatch = !search || 
       r.asset?.name?.toLowerCase().includes(q) ||
       r.asset?.assetCode?.toLowerCase().includes(q) ||
       r.requestedBy?.toLowerCase().includes(q) ||
       r.issueDescription?.toLowerCase().includes(q) ||
+      r.repairVendor?.toLowerCase().includes(q) ||
+      r.contractNumber?.toLowerCase().includes(q) ||
       r.ultraViewId?.toLowerCase().includes(q);
 
     const statusMatch = statusFilter === 'ALL' || r.status === statusFilter;
     const priorityMatch = priorityFilter === 'ALL' || r.priority === priorityFilter;
+    const srcMatch =
+      repairSourceFilter === 'ALL' ||
+      (r.repairSource || 'NGOAI_HOP_DONG') === repairSourceFilter;
+    const catMatch =
+      repairCategoryFilter === 'ALL' ||
+      (r.repairCategory || (r.issueType === 'SOFTWARE' ? 'SUA_CHUA_PHAN_MEM' : 'SUA_CHUA_PHAN_CUNG')) ===
+        repairCategoryFilter;
     const unitMatch = unitFilter === 'ALL' || 
       (r as any).managingUnit === unitFilter || 
       (r.asset as any)?.managingUnit === unitFilter ||
@@ -427,15 +466,25 @@ export default function Maintenance() {
       (unitFilter === 'TCHC' && (r.asset?.categoryId === 3 || r.asset?.categoryId === 4));
     const deptMatch = deptFilter === 'ALL' || r.departmentId.toString() === deptFilter;
 
-    return searchMatch && statusMatch && priorityMatch && unitMatch && deptMatch;
+    return searchMatch && statusMatch && priorityMatch && srcMatch && catMatch && unitMatch && deptMatch;
   });
 
-  // Calculate Statistics (Đếm theo số lượng thiết bị duy nhất - distinct assets)
-  const distinctAssetsCount = new Set(requests.map(r => r.assetId)).size;
-  const distinctPendingCount = new Set(requests.filter(r => r.status === 'PENDING').map(r => r.assetId)).size;
-  const distinctInProgressCount = new Set(requests.filter(r => r.status === 'IN_PROGRESS').map(r => r.assetId)).size;
-  const distinctCompletedCount = new Set(requests.filter(r => r.status === 'COMPLETED').map(r => r.assetId)).size;
-  const totalCost = requests.reduce((sum, r) => sum + (r.repairCost || 0), 0);
+  // Calculate Statistics (scoped cleanly to active section tab)
+  const phaseRequests = useMemo(() => {
+    if (activeTab === 'BAO_HONG') return requests.filter((r) => r.status === 'PENDING');
+    if (activeTab === 'SUA_CHUA') return requests.filter((r) => r.status !== 'PENDING');
+    return requests;
+  }, [requests, activeTab]);
+
+  const distinctAssetsCount = new Set(phaseRequests.map(r => r.assetId)).size;
+  const distinctPendingCount = new Set(phaseRequests.filter(r => r.status === 'PENDING').map(r => r.assetId)).size;
+  const distinctRepairTabCount = requests.filter(r => r.status !== 'PENDING').length;
+  const distinctInProgressCount = new Set(phaseRequests.filter(r => r.status === 'IN_PROGRESS').map(r => r.assetId)).size;
+  const distinctCompletedCount = new Set(phaseRequests.filter(r => r.status === 'COMPLETED').map(r => r.assetId)).size;
+  const contractRepairCount = phaseRequests.filter(r => r.repairSource === 'THEO_HOP_DONG').length;
+  const nonContractRepairCount = phaseRequests.filter(r => (r.repairSource || 'NGOAI_HOP_DONG') !== 'THEO_HOP_DONG').length;
+  const totalCost = phaseRequests.reduce((sum, r) => sum + (r.repairCost || 0), 0);
+  const canManage = ['ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'].includes(user?.role || '');
 
   return (
     <div className="space-y-4 pb-12">
@@ -499,7 +548,7 @@ export default function Maintenance() {
           </button>
 
           <button
-            onClick={() => setActiveTab(activeTab === 'LIST' ? 'REPORT' : 'LIST')}
+            onClick={() => setActiveTab(activeTab === 'REPORT' ? 'ALL' : 'REPORT')}
             title={activeTab === 'REPORT' ? 'Quay lại danh sách phiếu' : 'Xem Báo cáo Tháng / Quý / Năm'}
             aria-label={activeTab === 'REPORT' ? 'Danh sách phiếu' : 'Báo cáo thống kê'}
             className={`flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-md border transition cursor-pointer ${
@@ -512,13 +561,31 @@ export default function Maintenance() {
             <span className="hidden md:inline">{activeTab === 'REPORT' ? 'Danh sách' : 'Báo cáo'}</span>
           </button>
 
-          {user?.role !== 'VIEWER' && (
+          {canManage && (
             <button
+              type="button"
               onClick={() => {
                 setCreateInitialAssetId(null);
+                setCreateInitialMode('REPAIR');
                 setShowCreateModal(true);
               }}
-              title="Tạo phiếu báo hỏng / sửa chữa thiết bị mới"
+              title="Ghi nhận trực tiếp phiếu sửa chữa (Theo hợp đồng hoặc Ngoài hợp đồng)"
+              className="flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 shadow transition cursor-pointer"
+            >
+              <Wrench className="w-4 h-4" />
+              <span>Ghi sửa chữa</span>
+            </button>
+          )}
+
+          {user?.role !== 'VIEWER' && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateInitialAssetId(null);
+                setCreateInitialMode('REPORT');
+                setShowCreateModal(true);
+              }}
+              title="Tạo phiếu báo hỏng thiết bị mới"
               className="flex items-center gap-1.5 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 shadow transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -528,10 +595,61 @@ export default function Maintenance() {
         </div>
       </div>
 
+      {/* SECTION TABS: Tách rõ Quản lý Báo hỏng, Sửa chữa thiết bị & Liên kết Bảo trì/Hiệu chuẩn */}
+      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { key: 'ALL' as const, label: 'Tất cả hồ sơ', count: requests.length, activeCls: 'bg-slate-900 text-white' },
+            { key: 'BAO_HONG' as const, label: 'Quản lý Báo hỏng', count: requests.filter((r) => r.status === 'PENDING').length, activeCls: 'bg-amber-600 text-white' },
+            { key: 'SUA_CHUA' as const, label: 'Sửa chữa thiết bị', count: distinctRepairTabCount, activeCls: 'bg-blue-700 text-white' },
+            { key: 'REPORT' as const, label: 'Báo cáo & Thống kê', count: null, activeCls: 'bg-purple-700 text-white' },
+          ].map((tab) => {
+            const isAct = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  if (tab.key === 'BAO_HONG' || tab.key === 'SUA_CHUA') setStatusFilter('ALL');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                  isAct ? `${tab.activeCls} shadow-2xs` : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== null && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${isAct ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5 px-1">
+          <button
+            type="button"
+            onClick={() => navigate('/planned-maintenance')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50/70 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold cursor-pointer"
+          >
+            <CalendarClock className="w-3.5 h-3.5" /> Bảo trì định kỳ
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/calibration')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold cursor-pointer"
+          >
+            <Award className="w-3.5 h-3.5" /> Hiệu chuẩn / Kiểm định
+          </button>
+        </div>
+      </div>
+
       {/* ========================================================================= */}
       {/* 2. UNIFIED METRIC STRIP & FILTER BAR (CLINICAL SWISS 3-TIER)              */}
       {/* ========================================================================= */}
-      {activeTab === 'LIST' && (
+      {activeTab !== 'REPORT' && (
         <div className="print:hidden space-y-3">
           <div className="p-2.5 sm:p-3.5 bg-white rounded-2xl shadow-xs border border-slate-200/80 space-y-2.5">
             {/* Top Strip: Single-Row Swipeable Status Pills + Cost */}
@@ -539,9 +657,15 @@ export default function Maintenance() {
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
                 {[
                   { key: 'ALL', label: 'Tất cả', count: distinctAssetsCount, activeCls: 'bg-slate-900 text-white' },
-                  { key: 'PENDING', label: 'Chờ tiếp nhận', count: distinctPendingCount, activeCls: 'bg-amber-600 text-white' },
-                  { key: 'IN_PROGRESS', label: 'Đang xử lý', count: distinctInProgressCount, activeCls: 'bg-blue-700 text-white' },
-                  { key: 'COMPLETED', label: 'Đã hoàn thành', count: distinctCompletedCount, activeCls: 'bg-emerald-700 text-white' },
+                  ...(activeTab !== 'SUA_CHUA'
+                    ? [{ key: 'PENDING', label: 'Chờ tiếp nhận', count: distinctPendingCount, activeCls: 'bg-amber-600 text-white' }]
+                    : []),
+                  ...(activeTab !== 'BAO_HONG'
+                    ? [
+                        { key: 'IN_PROGRESS', label: 'Đang xử lý', count: distinctInProgressCount, activeCls: 'bg-blue-700 text-white' },
+                        { key: 'COMPLETED', label: 'Đã hoàn thành', count: distinctCompletedCount, activeCls: 'bg-emerald-700 text-white' },
+                      ]
+                    : []),
                 ].map((pill) => {
                   const active = statusFilter === pill.key;
                   return (
@@ -566,6 +690,34 @@ export default function Maintenance() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setRepairSourceFilter(repairSourceFilter === 'THEO_HOP_DONG' ? 'ALL' : 'THEO_HOP_DONG')}
+                  className={`inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    repairSourceFilter === 'THEO_HOP_DONG'
+                      ? 'bg-indigo-700 text-white border-indigo-700 font-semibold'
+                      : 'bg-indigo-50/70 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                  }`}
+                >
+                  <span>Theo HĐ công ty</span>
+                  <span className={`px-1.5 rounded-full text-[10px] tabular-nums ${repairSourceFilter === 'THEO_HOP_DONG' ? 'bg-white/20 text-white' : 'bg-white text-indigo-800'}`}>
+                    {contractRepairCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepairSourceFilter(repairSourceFilter === 'NGOAI_HOP_DONG' ? 'ALL' : 'NGOAI_HOP_DONG')}
+                  className={`inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    repairSourceFilter === 'NGOAI_HOP_DONG'
+                      ? 'bg-amber-700 text-white border-amber-700 font-semibold'
+                      : 'bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  <span>Ngoài hợp đồng</span>
+                  <span className={`px-1.5 rounded-full text-[10px] tabular-nums ${repairSourceFilter === 'NGOAI_HOP_DONG' ? 'bg-white/20 text-white' : 'bg-white text-amber-800'}`}>
+                    {nonContractRepairCount}
+                  </span>
+                </button>
               </div>
 
               <div className="text-[11px] sm:text-xs font-medium text-slate-600 bg-slate-50 px-2.5 py-1 rounded-md border border-slate-200/70 tabular-nums self-start sm:self-auto whitespace-nowrap shrink-0">
@@ -630,6 +782,28 @@ export default function Maintenance() {
                 )}
 
                 <select
+                  value={repairSourceFilter}
+                  onChange={e => setRepairSourceFilter(e.target.value)}
+                  className="w-full sm:w-auto px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="ALL">Nguồn sửa chữa (Tất cả)</option>
+                  {REPAIR_SOURCE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+
+                <select
+                  value={repairCategoryFilter}
+                  onChange={e => setRepairCategoryFilter(e.target.value)}
+                  className="w-full sm:w-auto px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="ALL">Phân loại sửa chữa (Tất cả)</option>
+                  {REPAIR_CATEGORY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+
+                <select
                   value={statusFilter}
                   onChange={e => setStatusFilter(e.target.value)}
                   className="w-full sm:w-auto px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500 outline-none"
@@ -646,7 +820,13 @@ export default function Maintenance() {
 
           {/* Table */}
           <DataTableShell
-            title="Danh sách yêu cầu bảo trì & sửa chữa"
+            title={
+              activeTab === 'BAO_HONG'
+                ? 'Danh sách quản lý Báo hỏng chờ tiếp nhận'
+                : activeTab === 'SUA_CHUA'
+                ? 'Danh sách Sửa chữa thiết bị (Theo HĐ & Ngoài HĐ)'
+                : 'Danh sách tổng hợp Báo hỏng & Sửa chữa thiết bị'
+            }
             totalCount={filteredRequests.length}
             countLabel="phiếu"
             density={density}
@@ -713,6 +893,22 @@ export default function Maintenance() {
                       <p className="mt-1 text-xs text-slate-600 leading-snug line-clamp-2 break-words">
                         {r.issueDescription}
                       </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        {(() => {
+                          const srcMeta = getRepairSourceMeta(r.repairSource);
+                          const catMeta = getRepairCategoryMeta(r.repairCategory, r.issueType);
+                          return (
+                            <>
+                              <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${srcMeta.badgeClass}`}>
+                                {srcMeta.shortLabel}{r.contractNumber ? ` · ${r.contractNumber}` : ''}
+                              </span>
+                              <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${catMeta.badgeClass}`}>
+                                {catMeta.shortLabel}
+                              </span>
+                            </>
+                          );
+                        })()}
+                      </div>
                     </div>
 
                     {(r.ultraViewId || parseAttachments(r.attachments).length > 0) && (
@@ -787,7 +983,8 @@ export default function Maintenance() {
                 <thead className="bg-slate-50/90 text-slate-600 font-heading font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
                   <tr>
                     <th className={`${headPy} px-3.5 w-28 whitespace-nowrap`}>Mã TB</th>
-                    <th className={`${headPy} px-3.5 min-w-[250px] whitespace-nowrap`}>Thiết bị &amp; Sự cố</th>
+                    <th className={`${headPy} px-3.5 min-w-[240px] whitespace-nowrap`}>Thiết bị, Phân loại &amp; Sự cố</th>
+                    <th className={`${headPy} px-3.5 whitespace-nowrap`}>Nguồn sửa chữa / HĐ</th>
                     <th className={`${headPy} px-3.5 whitespace-nowrap`}>Khoa báo &amp; Người LH</th>
                     <th className={`${headPy} px-3.5 text-right whitespace-nowrap`}>Đơn vị &amp; Chi phí</th>
                     <th className={`${headPy} px-3.5 whitespace-nowrap`}>Trạng thái</th>
@@ -804,11 +1001,19 @@ export default function Maintenance() {
                           </span>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top max-w-[340px]`}>
+                        <td className={`${cellPy} px-3.5 align-top max-w-[300px]`}>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-heading font-semibold text-slate-800 leading-snug break-words">
                               {r.asset?.name || (r as any).assetName || 'Thiết bị'}
                             </span>
+                            {(() => {
+                              const catMeta = getRepairCategoryMeta(r.repairCategory, r.issueType);
+                              return (
+                                <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${catMeta.badgeClass}`}>
+                                  {catMeta.shortLabel}
+                                </span>
+                              );
+                            })()}
                             {r.issueType === 'SOFTWARE' && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[10px] font-semibold whitespace-nowrap">
                                 <Laptop className="w-2.5 h-2.5" /> Phần mềm
@@ -860,7 +1065,30 @@ export default function Maintenance() {
                           </div>
                         </td>
 
-                        <td className={`${cellPy} px-3.5 align-top max-w-[220px]`}>
+                        <td className={`${cellPy} px-3.5 align-top max-w-[190px]`}>
+                          {(() => {
+                            const srcMeta = getRepairSourceMeta(r.repairSource);
+                            return (
+                              <div className="space-y-1">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${srcMeta.badgeClass}`}>
+                                  {srcMeta.shortLabel}
+                                </span>
+                                {r.contractNumber && (
+                                  <div className="text-[11px] font-mono font-semibold text-indigo-700 truncate" title={r.contractNumber}>
+                                    HĐ: {r.contractNumber}
+                                  </div>
+                                )}
+                                {r.repairVendor && (
+                                  <div className="text-[11px] text-slate-600 line-clamp-1" title={r.repairVendor}>
+                                    {r.repairVendor}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        <td className={`${cellPy} px-3.5 align-top max-w-[200px]`}>
                           <div className="font-medium text-slate-800 truncate">{r.department?.name || 'CDC'}</div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
                             <span className="inline-flex items-center gap-1 truncate max-w-[140px]">
@@ -1146,9 +1374,66 @@ export default function Maintenance() {
               </div>
             </div>
 
-            {/* 2. Chi tiết từng ca báo hỏng */}
+            {/* 1b & 1c. Tổng hợp theo 2 Nguồn sửa chữa & Phân loại sửa chữa */}
+            <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4 font-sans text-xs mb-6">
+              <div>
+                <h4 className="font-bold text-sm uppercase text-slate-900 mb-2">2. Theo 2 Nguồn sửa chữa (Hợp đồng vs Ngoài HĐ)</h4>
+                <div className="border border-slate-300 rounded-lg overflow-hidden">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-100 font-bold border-b border-slate-300">
+                      <tr>
+                        <th className="p-2">Nguồn sửa chữa</th>
+                        <th className="p-2 text-center">Số lượt</th>
+                        <th className="p-2 text-center">Hoàn tất</th>
+                        <th className="p-2 text-right">Chi phí (đ)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(reportData?.byRepairSource || []).map((s: any, idx: number) => (
+                        <tr key={idx}>
+                          <td className="p-2 font-semibold text-slate-900">{s.name}</td>
+                          <td className="p-2 text-center font-bold">{s.count}</td>
+                          <td className="p-2 text-center text-emerald-700 font-bold">{s.completed}</td>
+                          <td className="p-2 text-right font-mono font-bold">{Number(s.cost).toLocaleString('vi-VN')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="font-bold text-sm uppercase text-slate-900 mb-2">3. Theo Phân loại sửa chữa</h4>
+                <div className="border border-slate-300 rounded-lg overflow-hidden">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-100 font-bold border-b border-slate-300">
+                      <tr>
+                        <th className="p-2">Phân loại sửa chữa</th>
+                        <th className="p-2 text-center">Số lượt</th>
+                        <th className="p-2 text-right">Chi phí (đ)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(reportData?.byRepairCategory || []).length === 0 ? (
+                        <tr><td colSpan={3} className="p-3 text-center text-slate-400">Chưa có dữ liệu phân loại</td></tr>
+                      ) : (
+                        (reportData?.byRepairCategory || []).map((c: any, idx: number) => (
+                          <tr key={idx}>
+                            <td className="p-2 font-medium text-slate-900">{c.name}</td>
+                            <td className="p-2 text-center font-bold">{c.count}</td>
+                            <td className="p-2 text-right font-mono font-bold">{Number(c.cost).toLocaleString('vi-VN')}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Chi tiết từng ca báo hỏng */}
             <div className="font-sans text-xs mb-8">
-              <h4 className="font-bold text-sm uppercase text-slate-900 mb-2">2. Danh sách chi tiết các sự cố thiết bị</h4>
+              <h4 className="font-bold text-sm uppercase text-slate-900 mb-2">4. Danh sách chi tiết các sự cố &amp; sửa chữa thiết bị</h4>
               <div className="border border-slate-300 rounded-lg overflow-hidden">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold border-b border-slate-300 text-center">
@@ -1236,6 +1521,7 @@ export default function Maintenance() {
         assets={assets}
         departments={departments}
         initialAssetId={createInitialAssetId}
+        initialMode={createInitialMode}
         telegramActive={telegramActive}
         onGoScanQr={() => navigate('/qr-scanner')}
       />
@@ -1351,6 +1637,24 @@ export default function Maintenance() {
                   className="w-full p-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium"
                 />
               </div>
+
+              <RepairClassificationFields
+                value={{
+                  repairSource: processData.repairSource,
+                  contractNumber: processData.contractNumber,
+                  repairCategory: processData.repairCategory,
+                  repairVendor: processData.repairVendor,
+                }}
+                onChange={(next) =>
+                  setProcessData({
+                    ...processData,
+                    repairSource: next.repairSource,
+                    contractNumber: next.contractNumber,
+                    repairCategory: next.repairCategory,
+                    repairVendor: next.repairVendor,
+                  })
+                }
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1879,6 +2183,24 @@ export default function Maintenance() {
                 />
               </div>
 
+              <RepairClassificationFields
+                value={{
+                  repairSource: editData.repairSource || 'NGOAI_HOP_DONG',
+                  contractNumber: editData.contractNumber || '',
+                  repairCategory: editData.repairCategory || 'SUA_CHUA_PHAN_CUNG',
+                  repairVendor: editData.repairVendor || '',
+                }}
+                onChange={(next) =>
+                  setEditData({
+                    ...editData,
+                    repairSource: next.repairSource,
+                    contractNumber: next.contractNumber,
+                    repairCategory: next.repairCategory,
+                    repairVendor: next.repairVendor,
+                  })
+                }
+              />
+
               {/* Thông tin xử lý & Kinh phí */}
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                 <div className="font-bold text-slate-800 text-xs uppercase">Thông tin kỹ thuật & Kinh phí sửa chữa</div>
@@ -2020,6 +2342,8 @@ export default function Maintenance() {
                   onChange={e => setExportSortBy(e.target.value)}
                   className="w-full p-2.5 border border-slate-300 rounded-xl font-semibold bg-white outline-none focus:ring-2 focus:ring-blue-500"
                 >
+                  <option value="repairSource">Nguồn sửa chữa (Theo hợp đồng vs Ngoài hợp đồng)</option>
+                  <option value="repairCategory">Phân loại sửa chữa</option>
                   <option value="fundingSource">Nguồn kinh phí (Ngân sách, Dịch vụ y tế, Thu sự nghiệp...)</option>
                   <option value="status">Tình trạng xử lý (Chờ tiếp nhận, Đang xử lý, Đã hoàn thành...)</option>
                   <option value="managingUnit">Khối quản lý (CNTT, Khoa Dược, Phòng TCHC)</option>

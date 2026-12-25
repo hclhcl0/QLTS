@@ -77,11 +77,7 @@ function AppRoutes() {
           <Route path="/assets/:id/edit" element={<AssetForm />} />
           <Route path="/transfers" element={<Transfers />} />
           <Route path="/maintenance" element={<Maintenance />} />
-          <Route path="/planned-maintenance" element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'VIEWER', 'MANAGER_DUOC', 'DEPARTMENT']}>
-              <PlannedMaintenance />
-            </ProtectedRoute>
-          } />
+          <Route path="/planned-maintenance" element={<PlannedMaintenance />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/new-assets-report" element={<NewAssetsReport />} />
           <Route path="/disposals" element={<Disposals />} />

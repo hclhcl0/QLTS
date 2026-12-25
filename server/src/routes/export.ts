@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { canAccessAssetRecord, requireAuth } from '../middleware/auth';
+import { canAccessAssetRecord, getManagingUnitForRole, requireAuth } from '../middleware/auth';
 import ExcelJS from 'exceljs';
 import {
   buildCnttPresetFilters,
@@ -811,10 +811,33 @@ router.get('/c53-hd', requireAuth, async (req: any, res) => {
   }
 });
 
+const EXPORT_REPAIR_SOURCE_LABELS: Record<string, string> = {
+  THEO_HOP_DONG: 'Theo hợp đồng (Công ty)',
+  NGOAI_HOP_DONG: 'Ngoài hợp đồng',
+};
+
+const EXPORT_REPAIR_CATEGORY_LABELS: Record<string, string> = {
+  SUA_CHUA_PHAN_CUNG: 'Sửa chữa phần cứng / Thiết bị',
+  SUA_CHUA_PHAN_MEM: 'Sửa chữa phần mềm / Hệ thống / Mạng',
+  THAY_THE_LINH_KIEN: 'Thay thế linh kiện / Vật tư tiêu hao',
+  BAO_DUONG_KHAC_PHUC: 'Bảo dưỡng & Khắc phục sự cố tại chỗ',
+  SUA_CHUA_LON_GUI_HANG: 'Sửa chữa lớn / Gửi hãng - Công ty xử lý',
+};
+
 // 3. Xuất danh sách Báo hỏng, Sửa chữa & Bảo trì (Excel chuẩn CDC Đà Nẵng có sắp xếp theo chỉ định)
 router.get('/maintenance', requireAuth, async (req: any, res) => {
   try {
-    const { departmentId, managingUnit, status, priority, sortBy = 'date', sortOrder = 'desc' } = req.query;
+    const {
+      departmentId,
+      managingUnit,
+      status,
+      priority,
+      repairSource,
+      repairCategory,
+      phase,
+      sortBy = 'date',
+      sortOrder = 'desc',
+    } = req.query;
     const where: any = {};
 
     if (req.user?.role === 'DEPARTMENT' && req.user.departmentId) {
@@ -824,7 +847,12 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
     }
 
     if (status && status !== 'ALL') where.status = status;
+    else if (phase === 'BAO_HONG') where.status = 'PENDING';
+    else if (phase === 'SUA_CHUA') where.status = { in: ['IN_PROGRESS', 'COMPLETED', 'REJECTED'] };
+
     if (priority && priority !== 'ALL') where.priority = priority;
+    if (repairSource && repairSource !== 'ALL') where.repairSource = String(repairSource);
+    if (repairCategory && repairCategory !== 'ALL') where.repairCategory = String(repairCategory);
 
     let enforcedUnit = managingUnit;
     if (req.user) {
@@ -850,7 +878,11 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
     const isAsc = sortOrder === 'asc';
     records.sort((a: any, b: any) => {
       let comparison = 0;
-      if (sortBy === 'fundingSource') {
+      if (sortBy === 'repairSource') {
+        comparison = ((a as any).repairSource || 'NGOAI_HOP_DONG').localeCompare((b as any).repairSource || 'NGOAI_HOP_DONG', 'vi');
+      } else if (sortBy === 'repairCategory') {
+        comparison = ((a as any).repairCategory || '').localeCompare((b as any).repairCategory || '', 'vi');
+      } else if (sortBy === 'fundingSource') {
         const valA = ((a as any).fundingSource || '').trim();
         const valB = ((b as any).fundingSource || '').trim();
         comparison = valA.localeCompare(valB, 'vi');
@@ -893,37 +925,38 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
     };
 
     // Header
-    const r1 = sheet.addRow(['TRUNG TÂM KIỂM SOÁT BỆNH TẬT THÀNH PHỐ ĐÀ NẴNG', '', '', '', '', '', '', '', '', '', '', '', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM']);
+    const r1 = sheet.addRow(['TRUNG TÂM KIỂM SOÁT BỆNH TẬT THÀNH PHỐ ĐÀ NẴNG', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM']);
     r1.font = { name: 'Times New Roman', size: 10, bold: true };
-    sheet.mergeCells('A1:F1');
-    sheet.mergeCells('G1:M1');
-    r1.getCell(7).alignment = { horizontal: 'center' };
+    sheet.mergeCells('A1:G1');
+    sheet.mergeCells('H1:P1');
+    r1.getCell(8).alignment = { horizontal: 'center' };
 
-    const r2 = sheet.addRow(['BỘ PHẬN KỸ THUẬT & QUẢN LÝ TÀI SẢN', '', '', '', '', '', '', '', '', '', '', '', 'Độc lập - Tự do - Hạnh phúc']);
+    const r2 = sheet.addRow(['BỘ PHẬN KỸ THUẬT & QUẢN LÝ TÀI SẢN', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Độc lập - Tự do - Hạnh phúc']);
     r2.font = { name: 'Times New Roman', size: 10, italic: true };
-    sheet.mergeCells('A2:F2');
-    sheet.mergeCells('G2:M2');
-    r2.getCell(7).alignment = { horizontal: 'center' };
+    sheet.mergeCells('A2:G2');
+    sheet.mergeCells('H2:P2');
+    r2.getCell(8).alignment = { horizontal: 'center' };
 
     sheet.addRow([]);
 
-    const titleRow = sheet.addRow(['DANH SÁCH THEO DÕI BÁO HỎNG, BẢO TRÌ & SỬA CHỮA TRANG THIẾT BỊ NĂM 2026']);
+    const titleRow = sheet.addRow(['DANH SÁCH THEO DÕI BÁO HỎNG & SỬA CHỮA THIẾT BỊ NĂM 2026']);
     titleRow.font = { name: 'Times New Roman', size: 13, bold: true };
     titleRow.alignment = { horizontal: 'center' };
-    sheet.mergeCells(`A${titleRow.number}:M${titleRow.number}`);
+    sheet.mergeCells(`A${titleRow.number}:P${titleRow.number}`);
 
     const subTitleRow = sheet.addRow([`Thời điểm xuất: ${new Date().toLocaleDateString('vi-VN')} | Tổng số hồ sơ: ${records.length}`]);
     subTitleRow.font = { name: 'Times New Roman', size: 10, italic: true };
     subTitleRow.alignment = { horizontal: 'center' };
-    sheet.mergeCells(`A${subTitleRow.number}:M${subTitleRow.number}`);
+    sheet.mergeCells(`A${subTitleRow.number}:P${subTitleRow.number}`);
 
     sheet.addRow([]);
 
     // Table Header
     const headerRow = sheet.addRow([
       'STT', 'Mã thiết bị', 'Tên trang thiết bị', 'Khoa / Phòng sử dụng', 'Khối quản lý',
-      'Ngày báo hỏng', 'Người đề nghị', 'Mô tả sự cố hư hỏng', 'Cán bộ kỹ thuật / Tiếp nhận',
-      'Đơn vị sửa chữa', 'Kinh phí (VNĐ)', 'Nguồn kinh phí', 'Trạng thái'
+      'Ngày báo hỏng', 'Người đề nghị', 'Nguồn sửa chữa', 'Số hợp đồng', 'Phân loại sửa chữa',
+      'Mô tả sự cố hư hỏng', 'Cán bộ kỹ thuật / Tiếp nhận', 'Công ty / Đơn vị sửa chữa',
+      'Kinh phí (VNĐ)', 'Nguồn kinh phí', 'Trạng thái'
     ]);
     headerRow.height = 28;
     headerRow.font = { name: 'Times New Roman', size: 10, bold: true };
@@ -936,16 +969,19 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
     sheet.columns = [
       { key: 'stt', width: 6 },
       { key: 'code', width: 14 },
-      { key: 'name', width: 28 },
-      { key: 'dept', width: 22 },
+      { key: 'name', width: 26 },
+      { key: 'dept', width: 20 },
       { key: 'unit', width: 14 },
-      { key: 'date', width: 13 },
-      { key: 'requester', width: 18 },
-      { key: 'issue', width: 32 },
+      { key: 'date', width: 12 },
+      { key: 'requester', width: 16 },
+      { key: 'repairSource', width: 22 },
+      { key: 'contractNo', width: 18 },
+      { key: 'repairCategory', width: 24 },
+      { key: 'issue', width: 28 },
       { key: 'tech', width: 18 },
       { key: 'vendor', width: 22 },
-      { key: 'cost', width: 16 },
-      { key: 'source', width: 20 },
+      { key: 'cost', width: 15 },
+      { key: 'source', width: 18 },
       { key: 'status', width: 15 }
     ];
 
@@ -958,6 +994,10 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
       const statusLabel = r.status === 'COMPLETED' ? 'Đã hoàn thành' :
                           r.status === 'IN_PROGRESS' ? 'Đang xử lý' :
                           r.status === 'REJECTED' ? 'Từ chối' : 'Chờ tiếp nhận';
+      const srcKey = (r as any).repairSource || 'NGOAI_HOP_DONG';
+      const srcLabel = EXPORT_REPAIR_SOURCE_LABELS[srcKey] || srcKey;
+      const catKey = (r as any).repairCategory || (r.issueType === 'SOFTWARE' ? 'SUA_CHUA_PHAN_MEM' : 'SUA_CHUA_PHAN_CUNG');
+      const catLabel = EXPORT_REPAIR_CATEGORY_LABELS[catKey] || catKey;
 
       const row = sheet.addRow([
         idx + 1,
@@ -967,6 +1007,9 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
         uLabel,
         r.requestDate ? new Date(r.requestDate).toLocaleDateString('vi-VN') : '',
         r.requestedBy || '',
+        srcLabel,
+        (r as any).contractNumber || '',
+        catLabel,
         r.issueDescription || '',
         r.technicianName || '',
         r.repairVendor || '',
@@ -979,9 +1022,9 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
       row.getCell(1).alignment = { horizontal: 'center' };
       row.getCell(2).alignment = { horizontal: 'center' };
       row.getCell(6).alignment = { horizontal: 'center' };
-      row.getCell(11).alignment = { horizontal: 'right' };
-      row.getCell(11).numFmt = '#,##0';
-      row.getCell(13).alignment = { horizontal: 'center' };
+      row.getCell(14).alignment = { horizontal: 'right' };
+      row.getCell(14).numFmt = '#,##0';
+      row.getCell(16).alignment = { horizontal: 'center' };
 
       row.eachCell(c => { c.border = THIN_BORDER; });
       currentRow++;
@@ -989,52 +1032,49 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
 
     // Total row
     const totalRow = sheet.addRow([
-      'Tổng cộng', '', '', '', '', '', '', '', '', '',
-      { formula: `SUM(K${dataStart}:K${currentRow - 1})` },
+      'Tổng cộng', '', '', '', '', '', '', '', '', '', '', '', '',
+      { formula: `SUM(N${dataStart}:N${currentRow - 1})` },
       '', ''
     ]);
     totalRow.font = { name: 'Times New Roman', size: 11, bold: true };
-    sheet.mergeCells(`A${totalRow.number}:J${totalRow.number}`);
+    sheet.mergeCells(`A${totalRow.number}:M${totalRow.number}`);
     totalRow.getCell(1).alignment = { horizontal: 'center' };
-    totalRow.getCell(11).numFmt = '#,##0';
-    totalRow.getCell(11).alignment = { horizontal: 'right' };
+    totalRow.getCell(14).numFmt = '#,##0';
+    totalRow.getCell(14).alignment = { horizontal: 'right' };
     totalRow.eachCell(c => { c.border = DOUBLE_BOTTOM_BORDER; });
 
     // Signature Block
     sheet.addRow([]);
     sheet.addRow([]);
 
-    const sigDateRow = sheet.addRow(['', '', '', '', '', '', '', '', '', '', 'Đà Nẵng, ngày      tháng      năm 2026', '', '']);
+    const sigDateRow = sheet.addRow(['', '', '', '', '', '', '', '', '', '', '', '', 'Đà Nẵng, ngày      tháng      năm 2026', '', '', '']);
     sigDateRow.font = { name: 'Times New Roman', size: 10, italic: true };
-    sheet.mergeCells(`K${sigDateRow.number}:M${sigDateRow.number}`);
-    sigDateRow.getCell(11).alignment = { horizontal: 'center' };
+    sheet.mergeCells(`M${sigDateRow.number}:P${sigDateRow.number}`);
+    sigDateRow.getCell(13).alignment = { horizontal: 'center' };
 
     const sigTitleRow = sheet.addRow([
-      'NGƯỜI LẬP BIỂU', '', '', '',
-      'PHỤ TRÁCH ĐƠN VỊ KỸ THUẬT', '', '', '',
-      'BAN GIÁM ĐỐC', '', '', '', ''
+      'NGƯỜI LẬP BIỂU', '', '', '', '',
+      'PHỤ TRÁCH ĐƠN VỊ KỸ THUẬT', '', '', '', '',
+      'BAN GIÁM ĐỐC', '', '', '', '', ''
     ]);
     sigTitleRow.font = { name: 'Times New Roman', size: 10, bold: true };
-    sheet.mergeCells(`A${sigTitleRow.number}:D${sigTitleRow.number}`);
-    sheet.mergeCells(`E${sigTitleRow.number}:H${sigTitleRow.number}`);
-    sheet.mergeCells(`I${sigTitleRow.number}:M${sigTitleRow.number}`);
+    sheet.mergeCells(`A${sigTitleRow.number}:E${sigTitleRow.number}`);
+    sheet.mergeCells(`F${sigTitleRow.number}:J${sigTitleRow.number}`);
+    sheet.mergeCells(`K${sigTitleRow.number}:P${sigTitleRow.number}`);
     sigTitleRow.eachCell(c => { c.alignment = { horizontal: 'center' }; });
 
     const sigNoteRow = sheet.addRow([
-      '(Ký, ghi rõ họ tên)', '', '', '',
-      '(Ký, ghi rõ họ tên)', '', '', '',
-      '(Ký, ghi rõ họ tên, đóng dấu)', '', '', '', ''
+      '(Ký, ghi rõ họ tên)', '', '', '', '',
+      '(Ký, ghi rõ họ tên)', '', '', '', '',
+      '(Ký, ghi rõ họ tên, đóng dấu)', '', '', '', '', ''
     ]);
     sigNoteRow.font = { name: 'Times New Roman', size: 9, italic: true };
-    sheet.mergeCells(`A${sigNoteRow.number}:D${sigNoteRow.number}`);
-    sheet.mergeCells(`E${sigNoteRow.number}:H${sigNoteRow.number}`);
-    sheet.mergeCells(`I${sigNoteRow.number}:M${sigNoteRow.number}`);
+    sheet.mergeCells(`A${sigNoteRow.number}:E${sigNoteRow.number}`);
+    sheet.mergeCells(`F${sigNoteRow.number}:J${sigNoteRow.number}`);
+    sheet.mergeCells(`K${sigNoteRow.number}:P${sigNoteRow.number}`);
     sigNoteRow.eachCell(c => { c.alignment = { horizontal: 'center' }; });
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=DanhSach_SuaChua_BaoTri_${sortBy}_2026.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    await sendWorkbookBuffer(res, workbook, `DanhSach_BaoHong_SuaChua_${sortBy}_2026.xlsx`);
   } catch (error) {
     console.error('Export Maintenance error:', error);
     res.status(500).json({ error: 'Error exporting maintenance Excel sheet' });
@@ -1043,19 +1083,19 @@ router.get('/maintenance', requireAuth, async (req: any, res) => {
 
 // 4. Xuất danh sách Hiệu chuẩn, Thử nghiệm, Kiểm định TBYT (Excel chuẩn CDC Đà Nẵng có sắp xếp theo chỉ định)
 router.get('/calibrations', requireAuth, async (req: any, res) => {
-  if (req.user?.role === 'MANAGER_CNTT' || req.user?.role === 'MANAGER_TCHC') {
-    return res.status(403).json({ error: 'Bạn không có quyền xuất dữ liệu Hiệu chuẩn TBYT.' });
-  }
   try {
     const { serviceType, result, location, sortBy = 'date', sortOrder = 'asc' } = req.query;
     const where: any = {};
+    const unitScope = getManagingUnitForRole(req.user?.role);
 
     if (result && result !== 'ALL') where.result = result;
     if (serviceType && serviceType !== 'ALL') where.serviceType = serviceType;
     if (req.user?.role === 'DEPARTMENT' && req.user.departmentId) {
       where.asset = { departmentId: req.user.departmentId };
-    } else if (req.user?.role === 'MANAGER_DUOC') {
-      where.asset = { OR: [{ managingUnit: 'DUOC' }, { categoryId: 1 }] };
+    } else if (unitScope) {
+      where.asset = {
+        OR: [{ managingUnit: unitScope }, ...(unitScope === 'DUOC' ? [{ categoryId: 1 }] : [])],
+      };
     }
 
     let records = await prisma.calibrationRecord.findMany({
@@ -1257,10 +1297,7 @@ router.get('/calibrations', requireAuth, async (req: any, res) => {
     sheet.mergeCells(`I${sigNoteRow.number}:M${sigNoteRow.number}`);
     sigNoteRow.eachCell(c => { c.alignment = { horizontal: 'center' }; });
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=BangTheoDoi_HieuChuan_TBYT_${sortBy}_2026.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    await sendWorkbookBuffer(res, workbook, `BangTheoDoi_HieuChuan_TBYT_${sortBy}_2026.xlsx`);
   } catch (error) {
     console.error('Export Calibration error:', error);
     res.status(500).json({ error: 'Error exporting calibration Excel sheet' });

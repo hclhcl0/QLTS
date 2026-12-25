@@ -105,6 +105,10 @@ model Asset {
   receiptConfirmedBy String?   // Cán bộ xác nhận nhập kho chính thức
   issueConfirmedAt  DateTime? // Thời điểm xác nhận Xuất kho chính thức sau khi ký C31-HD giấy
   issueConfirmedBy  String?   // Cán bộ xác nhận xuất kho chính thức
+  requiresPeriodicMaintenance Boolean @default(false) // Loại tài sản cần Bảo trì định kỳ
+  maintenanceCycleMonths      Int?                    // Chu kỳ bảo trì định kỳ (tháng)
+  requiresCalibration         Boolean @default(false) // Loại tài sản cần Hiệu chuẩn / Kiểm định
+  calibrationCycleMonths      Int?                    // Chu kỳ hiệu chuẩn / kiểm định (tháng)
   note              String?
   qrCode            String?   @unique
   transfers         AssetTransfer[]
@@ -170,6 +174,9 @@ model MaintenanceRequest {
   repairNote       String?
   technicianName   String?   // Tên cán bộ kỹ thuật tiếp nhận / xử lý
   maintenanceType  String?   @default("SUA_CHUA") // SUA_CHUA, BAO_TRI
+  repairSource     String?   @default("NGOAI_HOP_DONG") // THEO_HOP_DONG (Công ty ký HĐ), NGOAI_HOP_DONG
+  contractNumber   String?   // Số hợp đồng / Phụ lục HĐ với công ty (nếu Theo hợp đồng)
+  repairCategory   String?   @default("SUA_CHUA_PHAN_CUNG") // Phân loại sửa chữa
   servicePackage   String?   // Gói bảo trì / dịch vụ
   replacementParts String?   // Linh kiện thay thế
   acceptanceMembers String?  // Người nghiệm thu

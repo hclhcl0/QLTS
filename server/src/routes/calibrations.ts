@@ -1,25 +1,61 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth, requireRoles } from '../middleware/auth';
+import { canAccessAssetRecord, getManagingUnitForRole, requireAuth, requireRoles } from '../middleware/auth';
 
 const router = Router();
 const prisma = new PrismaClient();
-const requireCalibEditor = requireRoles('ADMIN', 'MANAGER_DUOC');
+const requireCalibEditor = requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC');
 
-router.use(requireAuth, requireRoles('ADMIN', 'VIEWER', 'MANAGER_DUOC', 'DEPARTMENT'));
+router.use(
+  requireAuth,
+  requireRoles('ADMIN', 'VIEWER', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC', 'DEPARTMENT')
+);
 
 function applyCalibrationScope(user: any, baseWhere: any = {}) {
   const where: any = { ...baseWhere };
+  const unit = getManagingUnitForRole(user?.role);
   if (user?.role === 'DEPARTMENT' && user.departmentId) {
     where.asset = { ...(where.asset || {}), departmentId: user.departmentId };
-  } else if (user?.role === 'MANAGER_DUOC') {
+  } else if (unit) {
     where.asset = {
       ...(where.asset || {}),
-      OR: [{ managingUnit: 'DUOC' }, { categoryId: 1 }],
+      OR: [
+        { managingUnit: unit },
+        ...(unit === 'DUOC' ? [{ categoryId: 1 }] : []),
+      ],
     };
   }
   return where;
 }
+
+// GET /api/calibrations/required-assets - Tài sản được đánh dấu cần Hiệu chuẩn / Kiểm định
+router.get('/required-assets', async (req: any, res) => {
+  try {
+    const where: any = { requiresCalibration: true };
+    const unit = getManagingUnitForRole(req.user?.role);
+    if (unit) where.managingUnit = unit;
+    else if (req.user?.role === 'DEPARTMENT' && req.user?.departmentId) {
+      where.departmentId = req.user.departmentId;
+    }
+
+    const assets = await prisma.asset.findMany({
+      where,
+      include: {
+        department: true,
+        category: true,
+        calibrations: {
+          orderBy: { calibrationDate: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { assetCode: 'asc' },
+    });
+    res.json(assets);
+  } catch (error) {
+    console.error('Error fetching calibration required assets:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
 
 // GET /api/calibrations/stats/summary - Thống kê tổng hợp Hiệu chuẩn / Thử nghiệm / Kiểm định / Kiểm xạ
 router.get('/stats/summary', async (req: any, res) => {
@@ -175,7 +211,7 @@ router.get('/:id', async (req: any, res) => {
 });
 
 // POST /api/calibrations - Thêm mới hồ sơ hiệu chuẩn / kiểm định
-router.post('/', requireCalibEditor, async (req, res) => {
+router.post('/', requireCalibEditor, async (req: any, res) => {
   try {
     const {
       assetId, calibrationDate, nextCalibrationDate, performedBy, vendor,
@@ -183,6 +219,15 @@ router.post('/', requireCalibEditor, async (req, res) => {
       decisionNumber, acceptanceMembers, fundingSource, deviceStatusAfter,
       departmentLocation, proposalDate, approvalDate
     } = req.body;
+
+    const targetAsset = await prisma.asset.findUnique({
+      where: { id: parseInt(assetId) },
+      select: { managingUnit: true, departmentId: true },
+    });
+    if (!targetAsset) return res.status(404).json({ error: 'Không tìm thấy thiết bị' });
+    if (!canAccessAssetRecord(req.user, targetAsset)) {
+      return res.status(403).json({ error: 'Bạn chỉ được lập hiệu chuẩn cho tài sản thuộc khối phụ trách.' });
+    }
 
     const data: any = {
       assetId: parseInt(assetId),
@@ -217,9 +262,17 @@ router.post('/', requireCalibEditor, async (req, res) => {
 });
 
 // PUT /api/calibrations/:id - Chỉnh sửa toàn bộ thông tin hồ sơ hiệu chuẩn
-router.put('/:id', requireCalibEditor, async (req, res) => {
+router.put('/:id', requireCalibEditor, async (req: any, res) => {
   try {
     const id = parseInt(req.params.id);
+    const existing = await prisma.calibrationRecord.findUnique({
+      where: { id },
+      include: { asset: { select: { managingUnit: true, departmentId: true } } },
+    });
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ hiệu chuẩn' });
+    if (existing.asset && !canAccessAssetRecord(req.user, existing.asset)) {
+      return res.status(403).json({ error: 'Bạn không có quyền sửa hồ sơ hiệu chuẩn ngoài khối phụ trách.' });
+    }
     const {
       assetId, calibrationDate, nextCalibrationDate, performedBy, vendor,
       result, certificateNumber, note, serviceType, servicePackage, cost,
@@ -260,9 +313,17 @@ router.put('/:id', requireCalibEditor, async (req, res) => {
 });
 
 // DELETE /api/calibrations/:id - Xóa hồ sơ hiệu chuẩn
-router.delete('/:id', requireCalibEditor, async (req, res) => {
+router.delete('/:id', requireCalibEditor, async (req: any, res) => {
   try {
     const id = parseInt(req.params.id);
+    const existing = await prisma.calibrationRecord.findUnique({
+      where: { id },
+      include: { asset: { select: { managingUnit: true, departmentId: true } } },
+    });
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ hiệu chuẩn' });
+    if (existing.asset && !canAccessAssetRecord(req.user, existing.asset)) {
+      return res.status(403).json({ error: 'Bạn không có quyền xóa hồ sơ hiệu chuẩn ngoài khối phụ trách.' });
+    }
     await prisma.calibrationRecord.delete({ where: { id } });
     res.json({ message: 'Deleted successfully' });
   } catch (error) {

@@ -98,6 +98,10 @@ export interface Asset {
   receiptConfirmedBy?: string | null;
   issueConfirmedAt?: string | null;
   issueConfirmedBy?: string | null;
+  requiresPeriodicMaintenance?: boolean;
+  maintenanceCycleMonths?: number | null;
+  requiresCalibration?: boolean;
+  calibrationCycleMonths?: number | null;
   note?: string;
   qrCode?: string;
   transfers?: AssetTransfer[];
@@ -160,6 +164,9 @@ export interface MaintenanceRequest {
   fundingSource?: string; // Nguồn kinh phí (Thu sự nghiệp, Quỹ PTHĐSN, Ngân sách...)
   decisionNumber?: string; // Quyết định số 12/QĐ-TTKSBT, 34/QĐ-TTKSBT...
   maintenanceType?: string;
+  repairSource?: 'THEO_HOP_DONG' | 'NGOAI_HOP_DONG' | string;
+  contractNumber?: string | null;
+  repairCategory?: string;
   servicePackage?: string;
   replacementParts?: string;
   acceptanceMembers?: string;

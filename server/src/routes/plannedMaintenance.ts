@@ -1,26 +1,44 @@
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth, requireRoles } from '../middleware/auth';
+import { canAccessAssetRecord, getManagingUnitForRole, requireAuth, requireRoles } from '../middleware/auth';
 
 const router = Router();
 const prisma = new PrismaClient();
-const requirePlannedMaintEditor = requireRoles('ADMIN', 'MANAGER_DUOC');
+const requirePlannedMaintEditor = requireRoles('ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC');
 
-// Chức năng Kế hoạch bảo trì định kỳ: Dành cho ADMIN, VIEWER (chỉ xem), Quản lý Khoa Dược (MANAGER_DUOC), và các Khoa/Phòng (DEPARTMENT)
-// Không áp dụng cho Quản lý CNTT (MANAGER_CNTT) và Quản lý TCHC (MANAGER_TCHC)
-router.use(requireAuth, (req: any, res, next) => {
-  if (
-    req.user?.role === 'ADMIN' ||
-    req.user?.role === 'VIEWER' ||
-    req.user?.role === 'MANAGER_DUOC' ||
-    req.user?.role === 'DEPARTMENT'
-  ) {
-    return next();
+// Chức năng Bảo trì định kỳ: Áp dụng theo phạm vi tài sản từng khối và khoa/phòng
+router.use(
+  requireAuth,
+  requireRoles('ADMIN', 'VIEWER', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC', 'DEPARTMENT')
+);
+
+// GET /api/planned-maintenance/required-assets - Tài sản được đánh dấu cần Bảo trì định kỳ
+router.get('/required-assets', async (req: any, res) => {
+  try {
+    const where: any = { requiresPeriodicMaintenance: true };
+    const unit = getManagingUnitForRole(req.user?.role);
+    if (unit) where.managingUnit = unit;
+    else if (req.user?.role === 'DEPARTMENT' && req.user?.departmentId) {
+      where.departmentId = req.user.departmentId;
+    }
+
+    const assets = await prisma.asset.findMany({
+      where,
+      include: {
+        department: true,
+        category: true,
+        plannedMaintenances: {
+          orderBy: { maintenanceDate: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { assetCode: 'asc' },
+    });
+    res.json(assets);
+  } catch (error) {
+    console.error('Error fetching planned-maintenance required assets:', error);
+    res.status(500).json({ error: 'Internal server error' });
   }
-  return res.status(403).json({ 
-    error: 'Forbidden', 
-    message: 'Chức năng kế hoạch bảo trì định kỳ không áp dụng cho vai trò này.' 
-  });
 });
 
 // GET /api/planned-maintenance/stats/summary - Thống kê bảo trì kế hoạch định kỳ
@@ -286,6 +304,18 @@ router.post('/', requirePlannedMaintEditor, async (req: any, res) => {
       return res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 thiết bị bảo trì' });
     }
 
+    const unitScope = getManagingUnitForRole(req.user?.role);
+    if (unitScope) {
+      const targetAssets = await prisma.asset.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, managingUnit: true, departmentId: true },
+      });
+      const outOfScope = targetAssets.some((a) => !canAccessAssetRecord(req.user, a));
+      if (outOfScope || targetAssets.length === 0) {
+        return res.status(403).json({ error: 'Bạn chỉ được lập bảo trì định kỳ cho tài sản thuộc khối phụ trách.' });
+      }
+    }
+
     const mDate = maintenanceDate ? new Date(maintenanceDate) : new Date();
     let nextDate = nextMaintenanceDate ? new Date(nextMaintenanceDate) : null;
     
@@ -327,9 +357,17 @@ router.post('/', requirePlannedMaintEditor, async (req: any, res) => {
 });
 
 // PUT /api/planned-maintenance/:id - Cập nhật hồ sơ bảo trì theo kế hoạch
-router.put('/:id', requirePlannedMaintEditor, async (req, res) => {
+router.put('/:id', requirePlannedMaintEditor, async (req: any, res) => {
   try {
     const id = parseInt(req.params.id);
+    const existing = await prisma.plannedMaintenance.findUnique({
+      where: { id },
+      include: { asset: { select: { managingUnit: true, departmentId: true } } },
+    });
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ bảo trì' });
+    if (existing.asset && !canAccessAssetRecord(req.user, existing.asset)) {
+      return res.status(403).json({ error: 'Bạn không có quyền sửa hồ sơ bảo trì ngoài khối phụ trách.' });
+    }
     const {
       assetId, maintenanceDate, nextMaintenanceDate, cycleMonths, performedBy, vendor,
       planContent, result, cost, decisionNumber, acceptanceMembers, fundingSource,
@@ -365,9 +403,17 @@ router.put('/:id', requirePlannedMaintEditor, async (req, res) => {
 });
 
 // DELETE /api/planned-maintenance/:id - Xóa hồ sơ bảo trì theo kế hoạch
-router.delete('/:id', requirePlannedMaintEditor, async (req, res) => {
+router.delete('/:id', requirePlannedMaintEditor, async (req: any, res) => {
   try {
     const id = parseInt(req.params.id);
+    const existing = await prisma.plannedMaintenance.findUnique({
+      where: { id },
+      include: { asset: { select: { managingUnit: true, departmentId: true } } },
+    });
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ bảo trì' });
+    if (existing.asset && !canAccessAssetRecord(req.user, existing.asset)) {
+      return res.status(403).json({ error: 'Bạn không có quyền xóa hồ sơ bảo trì ngoài khối phụ trách.' });
+    }
     await prisma.plannedMaintenance.delete({ where: { id } });
     res.json({ message: 'Deleted successfully' });
   } catch (error) {

@@ -22,6 +22,7 @@ import { apiPostForm } from '../lib/api';
 import { Asset, Department } from '../types';
 import { useToast } from './ui/Toast';
 import AssetPickerTable from './ui/AssetPickerTable';
+import RepairClassificationFields from './RepairClassificationFields';
 
 export interface CreateMaintenanceModalProps {
   open: boolean;
@@ -31,6 +32,7 @@ export interface CreateMaintenanceModalProps {
   assets: Asset[];
   departments: Department[];
   initialAssetId?: string | null;
+  initialMode?: 'REPORT' | 'REPAIR';
   telegramActive?: boolean | null;
   onGoScanQr: () => void;
 }
@@ -88,6 +90,7 @@ export default function CreateMaintenanceModal({
   assets,
   departments,
   initialAssetId,
+  initialMode = 'REPORT',
   telegramActive,
   onGoScanQr,
 }: CreateMaintenanceModalProps) {
@@ -125,6 +128,19 @@ export default function CreateMaintenanceModal({
   const [ultraViewId, setUltraViewId] = useState<string>('');
   const [ultraViewPass, setUltraViewPass] = useState<string>('');
   const [cannotOpenUltraView, setCannotOpenUltraView] = useState<boolean>(false);
+
+  const canManageRepairs = ['ADMIN', 'MANAGER_DUOC', 'MANAGER_CNTT', 'MANAGER_TCHC'].includes(
+    user?.role || ''
+  );
+  const [entryMode, setEntryMode] = useState<'REPORT' | 'REPAIR'>(initialMode);
+  const [repairSource, setRepairSource] = useState<string>('NGOAI_HOP_DONG');
+  const [contractNumber, setContractNumber] = useState<string>('');
+  const [repairCategory, setRepairCategory] = useState<string>('SUA_CHUA_PHAN_CUNG');
+  const [repairVendor, setRepairVendor] = useState<string>('');
+  const [repairCost, setRepairCost] = useState<string>('');
+  const [technicianName, setTechnicianName] = useState<string>('');
+  const [replacementParts, setReplacementParts] = useState<string>('');
+  const [initialRepairStatus, setInitialRepairStatus] = useState<'IN_PROGRESS' | 'COMPLETED'>('IN_PROGRESS');
 
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -169,8 +185,17 @@ export default function CreateMaintenanceModal({
       setLocationDetail('');
       setRequestedBy(user?.fullName || '');
       setChangingAsset(!initialAssetId);
+      setEntryMode(canManageRepairs ? initialMode : 'REPORT');
+      setRepairSource('NGOAI_HOP_DONG');
+      setContractNumber('');
+      setRepairCategory('SUA_CHUA_PHAN_CUNG');
+      setRepairVendor('');
+      setRepairCost('');
+      setTechnicianName(user?.fullName || '');
+      setReplacementParts('');
+      setInitialRepairStatus('IN_PROGRESS');
     }
-  }, [open, initialAssetId, departments, user, defaultUnitFilter]);
+  }, [open, initialAssetId, initialMode, canManageRepairs, departments, user, defaultUnitFilter]);
 
   // Hydrate initialAssetId cleanly once assets list finishes loading without wiping user-typed fields
   useEffect(() => {
@@ -329,10 +354,29 @@ export default function CreateMaintenanceModal({
       if (ultraViewPass.trim()) fd.append('ultraViewPass', ultraViewPass.trim());
       fd.append('cannotOpenUltraView', cannotOpenUltraView ? 'true' : 'false');
       fd.append('priority', priority);
+      fd.append('repairSource', repairSource);
+      if (contractNumber.trim()) fd.append('contractNumber', contractNumber.trim());
+      fd.append(
+        'repairCategory',
+        entryMode === 'REPORT' && issueType === 'SOFTWARE' && repairCategory === 'SUA_CHUA_PHAN_CUNG'
+          ? 'SUA_CHUA_PHAN_MEM'
+          : repairCategory
+      );
+      if (entryMode === 'REPAIR' && canManageRepairs) {
+        fd.append('status', initialRepairStatus);
+        if (repairVendor.trim()) fd.append('repairVendor', repairVendor.trim());
+        if (repairCost.trim()) fd.append('repairCost', repairCost.trim());
+        if (technicianName.trim()) fd.append('technicianName', technicianName.trim());
+        if (replacementParts.trim()) fd.append('replacementParts', replacementParts.trim());
+      }
       photoFiles.forEach((f) => fd.append('photos', f));
 
       await apiPostForm('/maintenance', fd);
-      toast.success('Đã gửi phiếu báo hỏng đến đơn vị tiếp nhận thành công!');
+      toast.success(
+        entryMode === 'REPAIR'
+          ? 'Đã ghi nhận phiếu sửa chữa thiết bị thành công!'
+          : 'Đã gửi phiếu báo hỏng đến đơn vị tiếp nhận thành công!'
+      );
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -367,10 +411,12 @@ export default function CreateMaintenanceModal({
             </div>
             <div className="min-w-0">
               <h3 id="create-maintenance-title" className="font-heading text-base sm:text-lg font-semibold text-slate-900 truncate">
-                Phiếu Báo Hỏng &amp; Đề Nghị Sửa Chữa Thiết Bị
+                {entryMode === 'REPAIR' ? 'Ghi Nhận Phiếu Sửa Chữa Thiết Bị' : 'Phiếu Báo Hỏng Thiết Bị'}
               </h3>
               <p className="text-xs text-slate-500 truncate">
-                Điền 3 bước nhanh — tự động điều phối về đơn vị kỹ thuật phụ trách
+                {entryMode === 'REPAIR'
+                  ? 'Ghi nhận trực tiếp nguồn sửa chữa (Theo hợp đồng / Ngoài HĐ) và phân loại sửa chữa'
+                  : 'Điền 3 bước nhanh — tự động điều phối về đơn vị kỹ thuật phụ trách'}
               </p>
             </div>
           </div>
@@ -385,6 +431,33 @@ export default function CreateMaintenanceModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {canManageRepairs && (
+          <div className="px-5 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setEntryMode('REPORT')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition cursor-pointer ${
+                entryMode === 'REPORT'
+                  ? 'bg-blue-700 text-white border-blue-700'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              1. Tiếp nhận Báo hỏng mới
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryMode('REPAIR')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition cursor-pointer ${
+                entryMode === 'REPAIR'
+                  ? 'bg-emerald-700 text-white border-emerald-700'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              2. Ghi nhận Sửa chữa (HĐ / Ngoài HĐ)
+            </button>
+          </div>
+        )}
 
         {/* Form Body + Sticky Footer */}
         <form onSubmit={handleSubmit} noValidate className="flex flex-col flex-1 min-h-0">
@@ -961,6 +1034,82 @@ export default function CreateMaintenanceModal({
                 </div>
               </div>
 
+              {/* Repair source & category (available for managers when reporting or logging repair directly) */}
+              {canManageRepairs && (
+                <div className="space-y-3">
+                  <RepairClassificationFields
+                    value={{
+                      repairSource,
+                      contractNumber,
+                      repairCategory,
+                      repairVendor,
+                    }}
+                    onChange={(next) => {
+                      setRepairSource(next.repairSource);
+                      setContractNumber(next.contractNumber);
+                      setRepairCategory(next.repairCategory);
+                      setRepairVendor(next.repairVendor);
+                    }}
+                    hideVendor={entryMode === 'REPORT'}
+                  />
+
+                  {entryMode === 'REPAIR' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1">
+                          Trạng thái sửa chữa
+                        </label>
+                        <select
+                          value={initialRepairStatus}
+                          onChange={(e) => setInitialRepairStatus(e.target.value as 'IN_PROGRESS' | 'COMPLETED')}
+                          className="w-full p-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                        >
+                          <option value="IN_PROGRESS">Đang sửa chữa</option>
+                          <option value="COMPLETED">Đã hoàn thành</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1">
+                          Cán bộ kỹ thuật phụ trách
+                        </label>
+                        <input
+                          type="text"
+                          value={technicianName}
+                          onChange={(e) => setTechnicianName(e.target.value)}
+                          placeholder="Họ tên KTV..."
+                          className="w-full p-2 border border-slate-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1">
+                          Chi phí sửa chữa (đ)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={repairCost}
+                          onChange={(e) => setRepairCost(e.target.value)}
+                          placeholder="0"
+                          className="w-full p-2 border border-slate-300 rounded-xl bg-white font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-700 mb-1">
+                          Linh kiện / Vật tư thay thế
+                        </label>
+                        <input
+                          type="text"
+                          value={replacementParts}
+                          onChange={(e) => setReplacementParts(e.target.value)}
+                          placeholder="VD: Nguồn, SSD, Sensor..."
+                          className="w-full p-2 border border-slate-300 rounded-xl bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Compact Photo Upload */}
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1046,7 +1195,7 @@ export default function CreateMaintenanceModal({
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" />
-                    <span>Gửi phiếu báo hỏng</span>
+                    <span>{entryMode === 'REPAIR' ? 'Lưu phiếu sửa chữa' : 'Gửi phiếu báo hỏng'}</span>
                   </>
                 )}
               </button>
