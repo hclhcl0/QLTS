@@ -1570,6 +1570,15 @@ function populateOfficialVoucherSheet(
   }
 }
 
+async function sendWorkbookBuffer(res: any, workbook: ExcelJS.Workbook, filename: string) {
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+  res.setHeader('Content-Length', String(buffer.length));
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(buffer);
+}
+
 // Export official C30-HD (Phiếu nhập kho) or C31-HD (Phiếu xuất kho) Excel for an asset
 router.get('/voucher/:id', requireAuth, async (req: any, res) => {
   try {
@@ -1595,10 +1604,7 @@ router.get('/voucher/:id', requireAuth, async (req: any, res) => {
 
     const safeCode = (asset.assetCode || `TS-${asset.id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
     const filePrefix = voucherType === 'C30' ? 'PhieuNhapKho_C30HD' : 'PhieuXuatKho_C31HD';
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}_${safeCode}.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    await sendWorkbookBuffer(res, workbook, `${filePrefix}_${safeCode}.xlsx`);
   } catch (error) {
     console.error('Export Voucher C30/C31 error:', error);
     res.status(500).json({ error: 'Lỗi xuất phiếu nhập/xuất kho Excel' });
@@ -1867,10 +1873,11 @@ router.get('/new-assets-report', requireAuth, async (req: any, res) => {
       cell.border = VOUCHER_BORDER;
     });
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=BaoCao_TaiSanMoi_NhapXuatKho_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    await sendWorkbookBuffer(
+      res,
+      workbook,
+      `BaoCao_TaiSanMoi_NhapXuatKho_${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
   } catch (error) {
     console.error('Export New Assets Report error:', error);
     res.status(500).json({ error: 'Lỗi xuất Excel báo cáo tài sản mới' });

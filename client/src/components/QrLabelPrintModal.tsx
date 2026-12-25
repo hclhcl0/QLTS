@@ -15,7 +15,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
-import { apiPost } from '../lib/api';
+import { apiPost, triggerBlobDownload } from '../lib/api';
 import { useToast } from './ui/Toast';
 
 export interface QrLabelAssetItem {
@@ -712,12 +712,7 @@ export default function QrLabelPrintModal({
     if (expandedStickers.length === 0) return;
     const html = buildFullPrintableHtml(false);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Tem_QR_KiemKe_${preset.id}_${expandedStickers.length}tem.html`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `Tem_QR_KiemKe_${preset.id}_${expandedStickers.length}tem.html`);
     toast.success('Đã tải file HTML trang A4 — có thể mở bằng bất kỳ trình duyệt nào để in.');
   };
 

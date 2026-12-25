@@ -44,7 +44,7 @@ import {
   FUNCTION_BADGE_MAP,
   getAssetFunctionKey,
 } from '../utils/superSortSearch';
-import { apiGet, apiDelete } from '../lib/api';
+import { apiGet, apiDelete, triggerBlobDownload } from '../lib/api';
 import QrLabelPrintModal, { QrLabelAssetItem } from '../components/QrLabelPrintModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../components/ui/Toast';
@@ -481,14 +481,7 @@ export default function Assets() {
         throw new Error(errText || 'Không thể xuất file Excel');
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `danh_sach_tai_san_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, `danh_sach_tai_san_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Đã xuất danh sách tài sản ra file Excel.');
     } catch (err: any) {
       toast.error(err.message || 'Lỗi khi xuất Excel');

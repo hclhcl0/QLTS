@@ -68,6 +68,21 @@ export async function apiDelete(endpoint: string) {
   return handleResponse(response, endpoint);
 }
 
+/** Triggers a browser file download from a Blob without revoking the ObjectURL before Chromium finishes reading it. */
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 60_000);
+}
+
 export async function apiDownload(endpoint: string, fallbackFilename: string) {
   const token = localStorage.getItem('token');
   const response = await fetch(`${API_URL}${endpoint}`, {
@@ -83,7 +98,11 @@ export async function apiDownload(endpoint: string, fallbackFilename: string) {
     const errData = await response.json().catch(() => ({}));
     throw new Error(errData.error || errData.message || 'Không thể tải tệp xuất');
   }
-  const blob = await response.blob();
+  const buffer = await response.arrayBuffer();
+  const contentType =
+    response.headers.get('Content-Type') ||
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const blob = new Blob([buffer], { type: contentType });
   const disposition = response.headers.get('Content-Disposition') || '';
   const fnMatch = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i);
   let filename = fallbackFilename;
@@ -94,12 +113,5 @@ export async function apiDownload(endpoint: string, fallbackFilename: string) {
       filename = fnMatch[1].trim();
     }
   }
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, filename);
 }
